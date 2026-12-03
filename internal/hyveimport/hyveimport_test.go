@@ -26,7 +26,7 @@ func hasNote(r *Result, sub string) bool {
 	return false
 }
 
-// nexus-config's templates/capd.yaml
+// a v1 CAPD template
 const capd = `apiVersion: hyve.io/v1alpha1
 kind: Template
 metadata: {name: capd}
@@ -53,7 +53,7 @@ spec:
     - name: podinfo
       helm: {chart: podinfo, repo: https://stefanprodan.github.io/podinfo, version: 6.7.1, namespace: podinfo, values: {replicaCount: "2", ingress.enabled: true, "a\\.b": x}}
     - name: base
-      source: github.com/cbridges1/nexus-configuration//resource-files/pod-info@main
+      source: github.com/org/cluster-config//resource-files/pod-info@main
     - name: gone
       delete: true
       source: github.com/x/y//z
@@ -74,7 +74,7 @@ spec:
       helm: {chart: podinfo, repo: https://stefanprodan.github.io/podinfo, namespace: podinfo}
 `
 
-// nexus-config's templates/unraid-k3s.yaml shape
+// a v1 template for an existing k3s cluster
 const unraid = `apiVersion: hyve.io/v1alpha1
 kind: Template
 metadata: {name: unraid-k3s}
@@ -131,7 +131,7 @@ func TestGkeFlavorWithLocksResourcesAndWorkflows(t *testing.T) {
 		t.Errorf("helm resource = %+v", h.HelmOp)
 	}
 	g := s.Resources[1].GitRepo
-	if g == nil || g["repo"] != "https://github.com/cbridges1/nexus-configuration.git" || g["branch"] != "main" || g["paths"].([]any)[0] != "resource-files/pod-info" {
+	if g == nil || g["repo"] != "https://github.com/org/cluster-config.git" || g["branch"] != "main" || g["paths"].([]any)[0] != "resource-files/pod-info" {
 		t.Errorf("git resource = %+v", g)
 	}
 }

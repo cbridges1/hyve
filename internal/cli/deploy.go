@@ -400,7 +400,7 @@ func deployCreateCmd() *cobra.Command {
   hyve deploy create monitoring --helm kube-prometheus-stack --repo https://prometheus-community.github.io/helm-charts \
       --to all --rollout canary
   hyve deploy create debug --path ./debug --to cluster/dev/web
-  GIT_TOKEN=... hyve deploy create nexus-config --git https://github.com/org/nexus-config.git --git-path fleet \
+  GIT_TOKEN=... hyve deploy create platform --git https://github.com/org/platform-config.git --git-path fleet \
       --username me --token-env GIT_TOKEN --to host`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {

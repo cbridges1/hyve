@@ -38,8 +38,8 @@ export function fleetTone(state: string): Tone {
   return 'idle'
 }
 
-// Fleet names a bundle REPO-PATH-DIR (fleet/arr in nexus-config is
-// nexus-config-fleet-arr): the directory under the repo's path is what
+// Fleet names a bundle REPO-PATH-DIR (fleet/arr in a GitRepo named
+// config is config-fleet-arr): the directory under the repo's path is what
 // tells a repo's bundles apart.
 export function shortBundleName(repo: Obj, bundle: Obj): string {
   const name = repo.metadata.name

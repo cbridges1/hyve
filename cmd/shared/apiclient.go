@@ -786,8 +786,7 @@ func (c *APIClient) GetWorkflowRun(name string) (*WorkflowRunStatusDTO, error) {
 	return &out, nil
 }
 
-// OrganizationDTO mirrors internal/api's organizationDTO — see
-// HYVE-ORGANIZATION-MODEL-PROPOSAL.md (nexus-config/docs). ReconcilingCluster
+// OrganizationDTO mirrors internal/api's organizationDTO. ReconcilingCluster
 // is always a name, never a raw id (a CLI has no other way to show
 // something meaningful) — empty means the control plane's own home
 // cluster.
