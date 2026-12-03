@@ -1,0 +1,217 @@
+/* hyve's UI: the old hyve console's look. Inter, a neutral palette, rounded
+   cards and pills, light/dark/system themes. Pages use Tailwind directly;
+   the few classes below are the ones nearly every page repeats. */
+@import "tailwindcss";
+
+/* Inter, woff2 only (every browser hyve supports reads it). */
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400;
+  src: url('@fontsource/inter/files/inter-latin-400-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 500;
+  src: url('@fontsource/inter/files/inter-latin-500-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 600;
+  src: url('@fontsource/inter/files/inter-latin-600-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 700;
+  src: url('@fontsource/inter/files/inter-latin-700-normal.woff2') format('woff2');
+}
+
+
+/* A .dark class on <html> (lib/theme.ts), so an explicit choice can
+   override the OS preference. */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* The app's header (AppShell): 3.5rem, under an installed app's status
+   bar or notch (index.html's viewport-fit=cover). */
+:root { --app-header: calc(3.5rem + env(safe-area-inset-top)); }
+
+/* No rubber-band at the page's ends: pulled past the top, the whole app
+   (header included) slid down and showed a gap above it. Scrolling areas
+   inside the page keep theirs. */
+html {
+  overscroll-behavior-y: none;
+  @apply bg-neutral-50 dark:bg-neutral-950;
+}
+
+body {
+  overscroll-behavior-y: none;
+  margin: 0;
+  font-family: 'Inter', system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  @apply bg-neutral-50 text-neutral-800 dark:bg-neutral-950 dark:text-neutral-200;
+}
+
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: rgb(212 212 216 / 0.8); border-radius: 9999px; }
+:root.dark ::-webkit-scrollbar-thumb { background: rgb(63 63 70 / 0.8); }
+
+@layer base {
+  h1 { @apply mb-4 text-lg font-semibold text-neutral-900 dark:text-neutral-100; }
+  h2 { @apply mb-3 text-sm font-semibold text-neutral-900 dark:text-neutral-100; }
+  h3 { @apply mt-5 mb-2 text-sm font-semibold text-neutral-900 dark:text-neutral-100; }
+  a { @apply text-neutral-900 underline-offset-2 hover:underline dark:text-neutral-100; }
+  code, pre { @apply font-mono text-xs; }
+  /* Every control is h-9 (36px), buttons included, so controls side by
+     side line up. */
+  input:not([type=checkbox]):not([type=radio]):not([type=file]), select { @apply h-9; }
+  input:not([type=checkbox]):not([type=radio]):not([type=file]), select, textarea {
+    @apply w-full rounded-lg border border-neutral-300 bg-white px-2.5 py-1.5 text-sm text-neutral-900 outline-none transition-colors placeholder:text-neutral-400 focus:border-neutral-500 focus:ring-2 focus:ring-neutral-900/10 disabled:opacity-60 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-100 dark:focus:ring-white/10;
+  }
+  /* The browser's own arrow sits against the right edge, whatever the
+     padding: draw one with room around it. */
+  select {
+    @apply appearance-none bg-no-repeat pr-9;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23737373' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-position: right 0.75rem center;
+  }
+  input[type=checkbox], input[type=radio] { @apply accent-neutral-900 dark:accent-white; }
+  @media (pointer: coarse) {
+    input:not([type=checkbox]):not([type=radio]):not([type=file]), select { @apply h-11; }
+    input:not([type=checkbox]):not([type=radio]):not([type=file]), select, textarea { @apply text-base; }
+    input[type=checkbox], input[type=radio] { @apply h-5 w-5; }
+  }
+}
+
+@layer components {
+  .btn {
+    @apply inline-flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-transparent px-3.5 py-0 text-sm font-medium whitespace-nowrap no-underline transition-colors hover:no-underline disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  .btn-sm { @apply h-7 px-2.5; }
+  .btn-primary { @apply bg-neutral-900 text-white hover:bg-neutral-800 dark:bg-white dark:text-neutral-900 dark:hover:bg-neutral-200; }
+  .btn-secondary { @apply border border-neutral-300 bg-white text-neutral-700 hover:bg-neutral-50 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-200 dark:hover:bg-neutral-700; }
+  .btn-tertiary { @apply text-neutral-600 hover:bg-neutral-100 dark:text-neutral-400 dark:hover:bg-neutral-800; }
+  .btn-danger { @apply bg-red-600 text-white hover:bg-red-700; }
+
+  .banner { @apply mb-3 rounded-lg px-3 py-2 text-sm; }
+  .banner-info { @apply bg-sky-50 text-sky-800 dark:bg-sky-950/60 dark:text-sky-300; }
+  .banner-success { @apply bg-green-50 text-green-800 dark:bg-green-950/60 dark:text-green-300; }
+  .banner-warning { @apply bg-amber-50 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300; }
+  .banner-error { @apply bg-red-50 text-red-700 dark:bg-red-950/60 dark:text-red-300; }
+
+  /* A touch screen: controls and buttons at least 44px tall, and inputs
+     at 16px, below which iOS zooms the page on focus. */
+  @media (pointer: coarse) {
+    .btn { @apply h-11; }
+    .btn-sm { @apply h-9; }
+  }
+
+  .text-muted { @apply text-neutral-500; }
+  .text-success { @apply text-green-700 dark:text-green-400; }
+  .text-warning { @apply text-amber-700 dark:text-amber-400; }
+  .text-error { @apply text-red-600 dark:text-red-400; }
+
+  /* Tables, as the console's list cards. */
+  .table {
+    @apply w-full border-separate border-spacing-0 overflow-hidden rounded-xl border border-neutral-200 bg-white text-sm shadow-sm dark:border-neutral-800 dark:bg-neutral-900;
+  }
+  .table th {
+    @apply border-b border-neutral-200 bg-neutral-50/60 text-left text-[11px] font-semibold tracking-wider whitespace-nowrap text-neutral-500 uppercase dark:border-neutral-800 dark:bg-neutral-900;
+  }
+  .table th, .table td { @apply px-3 py-2.5 sm:px-4; }
+  .table td { @apply border-t border-neutral-100 align-top text-neutral-800 dark:border-neutral-800 dark:text-neutral-200; }
+  .table tbody tr:first-child td { @apply border-t-0; }
+  .table tbody tr:hover td { @apply bg-neutral-50 dark:bg-neutral-800/40; }
+
+  /* Below md, a Table (components/Table.tsx) is a list of cards: a row's
+     first cell is its title, the others are labelled with their column's
+     heading (data-label), and an unheaded one (actions) ends the card. */
+  @media (width < 48rem) {
+    .table-cards { @apply block overflow-visible rounded-none border-0 bg-transparent shadow-none dark:bg-transparent; }
+    .table-cards thead { @apply hidden; }
+    .table-cards tbody { @apply block space-y-3; }
+    .table-cards tbody tr {
+      @apply block overflow-hidden rounded-xl border border-neutral-200 bg-white px-4 py-3 shadow-sm dark:border-neutral-800 dark:bg-neutral-900;
+    }
+    /* The label floats left of the cell's content, which may be several
+       elements, so they flow beside and under it as they would in a row. */
+    .table-cards td,
+    .table-cards tbody tr:first-child td { @apply block min-w-0 border-0 px-0 py-1 text-right break-words; }
+    .table-cards td::before {
+      content: attr(data-label);
+      @apply float-left mr-4 pt-0.5 text-left text-[11px] font-semibold tracking-wider text-neutral-500 uppercase;
+    }
+    .table-cards td::after { content: ""; @apply table clear-both; }
+    .table-cards tbody tr td:first-child { @apply pb-1.5 text-left text-base font-medium; }
+    .table-cards tbody tr td[colspan]:first-child { @apply text-sm font-normal; }
+    .table-cards td:first-child::before,
+    .table-cards td[data-label=""]::before { @apply hidden; }
+    .table-cards td[data-label=""]:not(:first-child) {
+      @apply mt-2 flex flex-wrap justify-end gap-2 border-t border-neutral-100 pt-2 dark:border-neutral-800;
+    }
+    .table-cards td:empty,
+    .table-cards td.hidden { @apply hidden; }
+    .table-cards tbody tr:hover td { @apply bg-transparent dark:bg-transparent; }
+  }
+
+  /* A list of rows that isn't a table (Clusters, Templates, Users,
+     Environments): below md a list of cards, as a Table is; from md one
+     bordered panel with a line between rows. Rows add their own layout. */
+  .card-list { @apply space-y-3; }
+  .card-list > * { @apply rounded-xl border border-neutral-200 bg-white px-4 py-3 shadow-sm dark:border-neutral-800 dark:bg-neutral-900; }
+  @media (width >= 48rem) {
+    .card-list { @apply space-y-0 overflow-hidden rounded-xl border border-neutral-200 bg-white shadow-sm dark:border-neutral-800 dark:bg-neutral-900; }
+    .card-list > * { @apply rounded-none border-0 border-t border-neutral-100 bg-transparent shadow-none dark:border-neutral-800 dark:bg-transparent; }
+    .card-list > :first-child { @apply border-t-0; }
+  }
+
+  .label { @apply mb-1 block text-sm text-neutral-600 dark:text-neutral-400; }
+  .hint { @apply mt-1 block text-xs text-neutral-500; }
+  .preview { @apply rounded-lg bg-neutral-50 p-3 font-mono text-xs text-neutral-700 dark:bg-neutral-950 dark:text-neutral-300; }
+}
+
+/* The code editor (CodeMirror, components/CodeEditor.tsx): its chrome,
+   then YAML token colours (@lezer/highlight's tok-* classes). */
+.code-editor .cm-editor { background: rgb(250 250 250); color: rgb(38 38 38); }
+:root.dark .code-editor .cm-editor { background: rgb(10 10 10); color: rgb(229 229 229); }
+.code-editor .cm-gutters { background: rgb(245 245 245); color: rgb(163 163 163); }
+:root.dark .code-editor .cm-gutters { background: rgb(23 23 23); color: rgb(82 82 82); }
+.code-editor .cm-activeLine { background: rgb(0 0 0 / 0.03); }
+:root.dark .code-editor .cm-activeLine { background: rgb(255 255 255 / 0.04); }
+.code-editor .cm-activeLineGutter { background: rgb(0 0 0 / 0.05); color: rgb(82 82 82); }
+:root.dark .code-editor .cm-activeLineGutter { background: rgb(255 255 255 / 0.06); color: rgb(163 163 163); }
+.code-editor .cm-cursor { border-left-color: rgb(23 23 23); }
+:root.dark .code-editor .cm-cursor { border-left-color: rgb(245 245 245); }
+.code-editor .cm-selectionBackground, .code-editor .cm-focused .cm-selectionBackground { background: rgb(99 102 241 / 0.2) !important; }
+.code-editor .cm-selectionMatch { background: rgb(234 179 8 / 0.25); }
+.code-editor .cm-foldPlaceholder { background: rgb(229 229 229); border: none; color: rgb(82 82 82); padding: 0 4px; }
+:root.dark .code-editor .cm-foldPlaceholder { background: rgb(38 38 38); color: rgb(163 163 163); }
+.code-editor .cm-panels { background: rgb(245 245 245); color: inherit; border-color: rgb(212 212 212); }
+:root.dark .code-editor .cm-panels { background: rgb(23 23 23); border-color: rgb(64 64 64); }
+.code-editor .cm-panels input, .code-editor .cm-panels button { height: auto; width: auto; padding: 2px 6px; font-size: 12px; }
+.code-editor .cm-searchMatch { background: rgb(234 179 8 / 0.3); }
+.code-editor .cm-searchMatch-selected { background: rgb(234 179 8 / 0.55); }
+.tok-propertyName, .tok-definition { color: rgb(79 70 229); }
+:root.dark .tok-propertyName, :root.dark .tok-definition { color: rgb(165 180 252); }
+.tok-string, .tok-string2, .tok-content { color: rgb(5 150 105); }
+:root.dark .tok-string, :root.dark .tok-string2, :root.dark .tok-content { color: rgb(110 231 183); }
+.tok-number, .tok-bool, .tok-atom, .tok-keyword { color: rgb(180 83 9); }
+:root.dark .tok-number, :root.dark .tok-bool, :root.dark .tok-atom, :root.dark .tok-keyword { color: rgb(252 211 77); }
+.tok-comment { color: rgb(163 163 163); font-style: italic; }
+:root.dark .tok-comment { color: rgb(115 115 115); }
+.tok-punctuation, .tok-operator { color: rgb(115 115 115); }
+:root.dark .tok-punctuation, :root.dark .tok-operator { color: rgb(163 163 163); }
+.tok-labelName, .tok-meta, .tok-typeName { color: rgb(220 38 38); }
+:root.dark .tok-labelName, :root.dark .tok-meta, :root.dark .tok-typeName { color: rgb(248 113 113); }
+/* A touch screen: the editor's text and its search panel at 16px, so iOS
+   doesn't zoom the page on focus. */
+@media (pointer: coarse) {
+  .code-editor .cm-editor, .code-editor .cm-panels input, .code-editor .cm-panels button { font-size: 16px; }
+}

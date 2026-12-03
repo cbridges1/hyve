@@ -5,46 +5,28 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/cbridges1/hyve/cmd/cluster"
-	"github.com/cbridges1/hyve/cmd/clusterconfig"
-	contextcmd "github.com/cbridges1/hyve/cmd/context"
-	"github.com/cbridges1/hyve/cmd/environment"
-	modcmd "github.com/cbridges1/hyve/cmd/module"
-	"github.com/cbridges1/hyve/cmd/organization"
-	"github.com/cbridges1/hyve/cmd/reconcilingcluster"
-	rescmd "github.com/cbridges1/hyve/cmd/resource"
+	"github.com/cbridges1/hyve/cmd/host"
+	logincmd "github.com/cbridges1/hyve/cmd/login"
 	"github.com/cbridges1/hyve/cmd/shared"
-	"github.com/cbridges1/hyve/cmd/template"
-	"github.com/cbridges1/hyve/cmd/workflow"
-	"github.com/cbridges1/hyve/internal/database"
+	"github.com/cbridges1/hyve/internal/cli"
 )
 
 var rootCmd = &cobra.Command{
 	Use:   "hyve",
-	Short: "Hyve — Kubernetes cluster lifecycle management",
-	Long: `hyve manages the full lifecycle of Kubernetes clusters — creation,
-configuration, reconciliation, and teardown — across any cloud provider.
-Run it as a GitOps CLI against a local/git-backed directory, or deploy it
-as a cluster-native controller + API (see 'hyve cluster-config') for
-team/multi-tenant use. Both modes share the same YAML and the same
-reconcile engine.`,
-	CompletionOptions: cobra.CompletionOptions{DisableDefaultCmd: true},
-	PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
-		home := shared.HyveHome()
-		if home != "" {
-			database.SetConfigDir(home)
-		}
-		shared.LoadEnvironmentSecrets() // higher precedence — see 'hyve context secrets'
-		shared.LoadLegacyRepoEnvFile()  // lower precedence, relocated from main.go
-		return nil
-	},
-}
+	Short: "Clusters from Cluster API templates, delivered to with Fleet",
+	Long: `hyve makes Kubernetes clusters from ClusterTemplates (a Cluster API
+ClusterClass with defaults, locked variables and expiry) and puts things
+on them with Fleet: Deployments aimed at templates, environments and
+clusters. Its host endpoint is the server users sign
+in to and child clusters' agents connect to.
 
-// HyveHome returns the effective Hyve home directory — see
-// shared.HyveHome's doc comment for the resolution order. Kept as a thin
-// re-export so existing callers in this package don't need to change.
-func HyveHome() string {
-	return shared.HyveHome()
+Sign in with 'hyve login <url>', then:
+
+  hyve template list                     templates in the template namespace
+  hyve cluster create demo -t capd-small a cluster in the current environment
+  hyve cluster kubeconfig demo           kubectl access, as you`,
+	CompletionOptions: cobra.CompletionOptions{DisableDefaultCmd: true},
+	SilenceUsage:      true,
 }
 
 func Execute() {
@@ -54,45 +36,45 @@ func Execute() {
 }
 
 func init() {
-	rootCmd.PersistentFlags().StringVar(&shared.HomeFlagValue, "home", "", "Hyve home directory (default: ~/.hyve). Also read from HYVE_HOME env var.")
-	rootCmd.PersistentFlags().StringVar(&shared.ServerOrgFlagValue, "org", "", "Organization to act in for this command, overriding 'hyve organization use' (cluster mode only)")
-	rootCmd.PersistentFlags().StringVar(&shared.ServerEnvFlagValue, "env", "", "hyve-api environment to target for this command, overriding 'hyve environment use' (cluster mode only)")
+	rootCmd.PersistentFlags().StringVar(&shared.HomeFlagValue, "home", "", "hyve home directory (default: ~/.hyve). Also read from HYVE_HOME.")
+	cli.Home, cli.ExplicitHome = shared.HyveHome, shared.ExplicitHome
 
-	// Verbs that do something, first (apply/migrate self-register via
-	// their own file's init()). login/logout/whoami live under 'hyve
-	// context' (cmd/context/login.go, cmd/context/whoami.go) — identity is
-	// still a separate, global session independent of which context is
-	// current (see cmd/context/login.go's own doc comment), just reachable
-	// from the same command group as context selection.
-	rootCmd.AddCommand(reconcileCmd)
+	// Help lists the commands in these groups.
+	rootCmd.AddGroup(
+		&cobra.Group{ID: "clusters", Title: "Clusters:"},
+		&cobra.Group{ID: "delivery", Title: "Delivering to clusters:"},
+		&cobra.Group{ID: "access", Title: "Signing in and access:"},
+		&cobra.Group{ID: "setup", Title: "Setting up hyve:"},
+		&cobra.Group{ID: "server", Title: "Run by the chart:"},
+	)
+	add := func(group string, cmds ...*cobra.Command) {
+		for _, c := range cmds {
+			c.GroupID = group
+			rootCmd.AddCommand(c)
+		}
+	}
+	add("clusters", cli.ClusterCmd(), cli.TemplateCmd(), cli.EnvCmd(), cli.ProviderCmd())
+	add("delivery", cli.DeployCmd(), cli.ApplyCmd())
+	// Signing in (docs: cli/login): one URL, the hyve host.
+	add("access", logincmd.LoginCmd, logincmd.LogoutCmd, cli.ContextCmd(), logincmd.UserCmd, cli.AccessCmd(), cli.UICmd())
+	add("setup", cli.InstallCmd(), cli.LocalCmd())
+	add("server", cli.ControllerCmd(), host.Cmd)
 
-	// Where the CLI's state lives (context), then which server-side
-	// environment cluster commands target — almost everything below
-	// depends on both.
-	rootCmd.AddCommand(contextcmd.Cmd)
-	rootCmd.AddCommand(environment.Cmd)
+	// kubectl runs 'hyve token' (the kubeconfigs hyve hands out call it),
+	// so it stays, out of the help.
+	logincmd.TokenCmd.Hidden = true
+	rootCmd.AddCommand(logincmd.TokenCmd)
 
-	// Resource-type command groups, in dependency order: a cluster is the
-	// thing you ultimately want, templates/workflows support it, modules
-	// are the driver layer underneath.
-	rootCmd.AddCommand(cluster.Cmd)
-	rootCmd.AddCommand(template.Cmd)
-	rootCmd.AddCommand(workflow.Cmd)
-	rootCmd.AddCommand(rescmd.Cmd)
-	rootCmd.AddCommand(modcmd.Cmd)
+	// Where commands used to be: they still work, hidden, saying where
+	// they are now.
+	rootCmd.AddCommand(
+		cli.MovedTo(logincmd.KubeconfigCmd, "kubeconfig", "cluster kubeconfig"),
+		cli.MovedTo(cli.RenderCmd(), "render", "template render"),
+		cli.MovedTo(cli.ConvertCmd(), "import", "template convert"),
+		cli.MovedTo(cli.SecretsCmd(), "secrets", "deploy secret"),
+		cli.RepoCmd(), cli.ResourceCmd(),
+	)
 
-	// Multi-tenant control-plane management (Milestone 2/6,
-	// HYVE-ORGANIZATION-MODEL-IMPLEMENTATION-PLAN.md, nexus-config/docs) —
-	// cluster-mode only, unlike everything above.
-	rootCmd.AddCommand(organization.Cmd)
-	rootCmd.AddCommand(reconcilingcluster.Cmd)
-
-	// 'controller'/'api' run are ops-only (Helm's own Deployment args call
-	// them directly — `hyve cluster-config controller run` / `... api
-	// run`), but 'api' also nests the local-user management commands
-	// (create-user, ...) a real operator runs interactively when
-	// bootstrapping a cluster-mode install, so the whole tree is visible
-	// in `hyve --help` rather than Cmd.Hidden — see cmd/clusterconfig's
-	// own doc comment.
-	rootCmd.AddCommand(clusterconfig.Cmd)
+	// Local mode saves its state after each change.
+	rootCmd.PersistentPostRun = func(cmd *cobra.Command, _ []string) { cli.SaveLocalStateAfter(cmd) }
 }

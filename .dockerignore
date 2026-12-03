@@ -1,0 +1,9 @@
+.git
+.idea
+.claude
+.env
+/dist
+/hyve
+ui/node_modules
+internal/webui/dist/assets
+internal/webui/dist/index.html
