@@ -31,8 +31,8 @@ var LogoutCmd = &cobra.Command{
 	Use:   "logout",
 	Short: "End the session with a hyve host",
 	Long: `Ends the session with a saved server. --forget also removes the server from
-hyve's saved logins, which is the way to drop Rancher servers saved by older
-versions of hyve.`,
+hyve's saved logins, including ones older versions of hyve saved that this
+version can't use.`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		cfg, err := login.Load(shared.HyveHome())

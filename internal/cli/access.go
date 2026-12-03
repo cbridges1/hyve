@@ -24,10 +24,10 @@ func AccessCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "access",
 		Short: "Grant hyve users access to clusters and environments",
-		Long: `Grants a hyve user or group a role on clusters, as Rancher's cluster role
-bindings do: owner (everything), member (see the cluster, create namespaces)
-or read-only (read everything but Secrets). Without --cluster it covers every
-cluster in the environment, now and later. A cluster's creator is its owner
+		Long: `Grants a hyve user or group a role on clusters: owner (everything),
+member (see the cluster, create namespaces) or read-only (read everything
+but Secrets). Without --cluster it covers every cluster in the environment,
+now and later. A cluster's creator is its owner
 automatically.
 
 --role environment-member lets them create and manage clusters in the environment.`,
