@@ -20,7 +20,7 @@
     "@lezer/highlight": "^1.2.5",
     "@xterm/addon-fit": "^0.10.0",
     "@xterm/xterm": "^5.5.0",
-    "js-yaml": "^5.4.1",
+    "js-yaml": "^5.5.0",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
     "react-router-dom": "^7.18.7"
