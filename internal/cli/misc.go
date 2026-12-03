@@ -81,7 +81,7 @@ sealed-secrets.`,
 			}
 			sort.Slice(keys, func(i, j int) bool { return keys[i].ns+"/"+keys[i].name < keys[j].ns+"/"+keys[j].name })
 			w := tabwriter.NewWriter(os.Stdout, 0, 0, 3, ' ', 0)
-			fmt.Fprintln(w, "NAMESPACE\tSECRET\tEXISTS\tKEYS\tUSED BY")
+			_, _ = fmt.Fprintln(w, "NAMESPACE\tSECRET\tEXISTS\tKEYS\tUSED BY")
 			for _, k := range keys {
 				exists, keyNames := "no", "-"
 				// Metadata only: the values are never decoded or printed.
@@ -102,7 +102,7 @@ sealed-secrets.`,
 				case !apierrors.IsNotFound(err):
 					return err
 				}
-				fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", k.ns, k.name, exists, keyNames, strings.Join(users[k], ", "))
+				_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", k.ns, k.name, exists, keyNames, strings.Join(users[k], ", "))
 			}
 			return w.Flush()
 		},

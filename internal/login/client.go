@@ -97,7 +97,7 @@ func do(ctx context.Context, c *http.Client, method, url string, body any, token
 	if err != nil {
 		return nil, nil, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	return resp, data, err
 }

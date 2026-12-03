@@ -207,13 +207,13 @@ var userListCmd = &cobra.Command{
 			return err
 		}
 		w := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
-		fmt.Fprintln(w, "NAME\tDISPLAY NAME\tEMAIL\tGROUPS\tDISABLED\tLAST LOGIN")
+		_, _ = fmt.Fprintln(w, "NAME\tDISPLAY NAME\tEMAIL\tGROUPS\tDISABLED\tLAST LOGIN")
 		for _, u := range list.Items {
 			last := "never"
 			if u.Status.LastLogin != nil {
 				last = u.Status.LastLogin.Local().Format(time.DateTime)
 			}
-			fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%t\t%s\n", u.Name, u.Spec.DisplayName, u.Spec.Email, strings.Join(u.Spec.Groups, ","), u.Spec.Disabled, last)
+			_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%t\t%s\n", u.Name, u.Spec.DisplayName, u.Spec.Email, strings.Join(u.Spec.Groups, ","), u.Spec.Disabled, last)
 		}
 		return w.Flush()
 	},

@@ -407,7 +407,7 @@ func (o *OIDC) identity(subject string, claims map[string]any) (oidcIdentity, er
 			}
 		}
 		if !ok {
-			return who, errors.New("Your account's email domain isn't allowed to sign in to this hyve.")
+			return who, errors.New("Your account's email domain isn't allowed to sign in to this hyve.") //nolint:staticcheck // shown as is on the sign-in page
 		}
 	}
 	if len(o.Config.AllowedGroups) > 0 {
@@ -420,7 +420,7 @@ func (o *OIDC) identity(subject string, claims map[string]any) (oidcIdentity, er
 			}
 		}
 		if !ok {
-			return who, errors.New("You aren't in a group allowed to sign in to this hyve.")
+			return who, errors.New("You aren't in a group allowed to sign in to this hyve.") //nolint:staticcheck // shown as is on the sign-in page
 		}
 	}
 	return who, nil

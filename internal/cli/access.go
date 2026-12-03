@@ -182,7 +182,7 @@ func accessListCmd() *cobra.Command {
 				return notInstalled(err)
 			}
 			w := tabwriter.NewWriter(os.Stdout, 0, 0, 3, ' ', 0)
-			fmt.Fprintln(w, "NAME\tSUBJECT\tROLE\tON\tREADY")
+			_, _ = fmt.Fprintln(w, "NAME\tSUBJECT\tROLE\tON\tREADY")
 			for _, ca := range list.Items {
 				get := func(f string) string { v, _, _ := unstructured.NestedString(ca.Object, "spec", f); return v }
 				subj := "user " + get("user")
@@ -193,7 +193,7 @@ func accessListCmd() *cobra.Command {
 				if get("clusterName") != "" {
 					on = get("clusterName")
 				}
-				fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", ca.GetName(), subj, get("role"), on, readyCondition(&ca))
+				_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", ca.GetName(), subj, get("role"), on, readyCondition(&ca))
 			}
 			rbs, err := s.kube.Dynamic.Resource(roleBindingGVR).Namespace(s.env()).List(ctx, metav1.ListOptions{LabelSelector: "hyve.io/env-member=true"})
 			if err == nil {
@@ -201,7 +201,7 @@ func accessListCmd() *cobra.Command {
 					subs, _, _ := unstructured.NestedSlice(rb.Object, "subjects")
 					for _, sub := range subs {
 						m := sub.(map[string]any)
-						fmt.Fprintf(w, "%s\t%s %s\tenvironment member\t%s\t-\n", rb.GetName(), strings.ToLower(fmt.Sprint(m["kind"])), strings.TrimPrefix(fmt.Sprint(m["name"]), "hyve:"), s.env())
+						_, _ = fmt.Fprintf(w, "%s\t%s %s\tenvironment member\t%s\t-\n", rb.GetName(), strings.ToLower(fmt.Sprint(m["kind"])), strings.TrimPrefix(fmt.Sprint(m["name"]), "hyve:"), s.env())
 					}
 				}
 			}

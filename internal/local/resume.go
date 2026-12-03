@@ -90,7 +90,7 @@ func waitAPI(ctx context.Context, home string) error {
 		if err != nil {
 			return err
 		}
-		resp.Body.Close()
+		_ = resp.Body.Close()
 		if resp.StatusCode != http.StatusOK {
 			return fmt.Errorf("the local cluster's API isn't answering yet: %s", resp.Status)
 		}

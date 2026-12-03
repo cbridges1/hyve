@@ -93,7 +93,7 @@ const DevImage = "hyve:dev"
 func IsDevBuild() bool { return Version == "" || Version == "dev" }
 
 // ErrRancher is Install's refusal to install next to Rancher.
-var ErrRancher = errors.New("Rancher (with Turtles) manages this cluster's Cluster API, and hyve can't install next to it: " +
+var ErrRancher = errors.New("Rancher (with Turtles) manages this cluster's Cluster API, and hyve can't install next to it: " + //nolint:staticcheck // "Rancher" is a name
 	"re-run with --replace-rancher to remove Rancher, Turtles and herd first. Fleet, Cluster API and the clusters stay, " +
 	"and hyve adopts the providers that are running. Take a backup first (a k3s or etcd snapshot)")
 

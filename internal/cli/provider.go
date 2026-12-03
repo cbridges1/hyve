@@ -233,9 +233,9 @@ func providerListCmd() *cobra.Command {
 			}
 			sort.Slice(rows, func(i, j int) bool { return rows[i].typ+rows[i].name < rows[j].typ+rows[j].name })
 			w := tabwriter.NewWriter(os.Stdout, 0, 0, 3, ' ', 0)
-			fmt.Fprintln(w, "NAMESPACE\tNAME\tTYPE\tPROVIDER\tVERSION\tSTATE")
+			_, _ = fmt.Fprintln(w, "NAMESPACE\tNAME\tTYPE\tPROVIDER\tVERSION\tSTATE")
 			for _, r := range rows {
-				fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n", r.ns, r.name, r.typ, r.provider, dash(r.version), dash(r.phase))
+				_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n", r.ns, r.name, r.typ, r.provider, dash(r.version), dash(r.phase))
 			}
 			return w.Flush()
 		},

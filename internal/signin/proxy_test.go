@@ -45,7 +45,7 @@ func apiServer(t *testing.T) *httptest.Server {
 			if err != nil {
 				return
 			}
-			defer c.CloseNow()
+			defer func() { _ = c.CloseNow() }()
 			typ, msg, err := c.Read(r.Context())
 			if err != nil {
 				return
@@ -87,7 +87,7 @@ func get(t *testing.T, url string, headers map[string]string) (int, seen) {
 	}
 	resp, err := http.DefaultClient.Do(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	var s seen
 	if resp.StatusCode == http.StatusOK {
 		require.NoError(t, json.NewDecoder(resp.Body).Decode(&s))
@@ -138,7 +138,7 @@ func TestProxyUpgrades(t *testing.T) {
 		HTTPHeader: http.Header{"Authorization": {"Bearer " + aliceToken}},
 	})
 	require.NoError(t, err)
-	defer c.CloseNow()
+	defer func() { _ = c.CloseNow() }()
 	require.NoError(t, c.Write(ctx, websocket.MessageText, []byte("ls")))
 	_, msg, err := c.Read(ctx)
 	require.NoError(t, err)
@@ -161,7 +161,7 @@ func TestProxyAcceptsTheUICookie(t *testing.T) {
 	req.Header.Set("Cookie", cookie)
 	resp, err := http.DefaultClient.Do(req)
 	require.NoError(t, err)
-	resp.Body.Close()
+	_ = resp.Body.Close()
 	assert.Equal(t, http.StatusForbidden, resp.StatusCode)
 
 	req, err = http.NewRequest(http.MethodPost, url, strings.NewReader("{}"))
@@ -170,7 +170,7 @@ func TestProxyAcceptsTheUICookie(t *testing.T) {
 	req.Header.Set(UIHeader, "1")
 	resp, err = http.DefaultClient.Do(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 	require.NoError(t, json.NewDecoder(resp.Body).Decode(&s))
 	assert.Equal(t, "hyve:alice", s.User)

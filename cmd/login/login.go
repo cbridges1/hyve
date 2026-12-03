@@ -341,7 +341,7 @@ func newInput(f *os.File) *input {
 
 func (in *input) line() (string, error) {
 	s, err := in.r.ReadString('\n')
-	if err != nil && !(errors.Is(err, io.EOF) && s != "") {
+	if err != nil && (!errors.Is(err, io.EOF) || s == "") {
 		if errors.Is(err, io.EOF) {
 			return "", errors.New("unexpected end of stdin")
 		}

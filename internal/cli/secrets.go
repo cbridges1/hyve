@@ -92,7 +92,7 @@ func validSecretKey(k string) bool {
 		return false
 	}
 	for _, r := range k {
-		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_' || r == '.') {
+		if (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') && (r < '0' || r > '9') && r != '-' && r != '_' && r != '.' {
 			return false
 		}
 	}
@@ -227,7 +227,7 @@ Clusters get the change the next time Fleet copies the Secret.`,
 			}
 			for _, k := range remove {
 				if _, ok := cur[k]; !ok {
-					return fmt.Errorf("Secret %s/%s has no key %q", ns, args[0], k)
+					return fmt.Errorf("Secret %s/%s has no key %q", ns, args[0], k) //nolint:staticcheck // "Secret" is the Kubernetes kind
 				}
 				if _, ok := data[k]; ok {
 					return fmt.Errorf("key %q is both set and removed", k)

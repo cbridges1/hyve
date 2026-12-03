@@ -111,7 +111,7 @@ func Render(ctx context.Context, objs []*unstructured.Unstructured, o Options) (
 		if e, ok := shared[n]; ok {
 			return e, nil
 		}
-		return nil, fmt.Errorf("Resource %s isn't given", n)
+		return nil, fmt.Errorf("Resource %s isn't given", n) //nolint:staticcheck // "Resource" is the hyve kind
 	}
 	// A template file's resources become Deployments aimed at its group,
 	// as hyve-controller turns them into on the server.

@@ -158,7 +158,7 @@ func TestBrowserLogin(t *testing.T) {
 		go func() {
 			// A request with the wrong state is ignored...
 			if resp, err := http.Get(cb + "?state=wrong&token=x"); err == nil {
-				resp.Body.Close()
+				_ = resp.Body.Close()
 			}
 			// ...and the real redirect completes the sign-in.
 			v := url.Values{}
@@ -166,7 +166,7 @@ func TestBrowserLogin(t *testing.T) {
 			v.Set("token", base64.RawURLEncoding.EncodeToString(ct))
 			v.Set("expiresAt", "2026-10-17T04:00:00Z")
 			if resp, err := http.Get(cb + "?" + v.Encode()); err == nil {
-				resp.Body.Close()
+				_ = resp.Body.Close()
 			}
 		}()
 		return nil
@@ -183,7 +183,7 @@ func TestBrowserLoginCancelled(t *testing.T) {
 		q := parsed.Query()
 		go func() {
 			if resp, err := http.Get("http://127.0.0.1:" + q.Get("port") + "/callback?state=" + url.QueryEscape(q.Get("state")) + "&error=cancelled"); err == nil {
-				resp.Body.Close()
+				_ = resp.Body.Close()
 			}
 		}()
 		return nil

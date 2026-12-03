@@ -774,7 +774,7 @@ func (r *Push) writeStatus(ctx context.Context, bd *unstructured.Unstructured, o
 		}
 		return c
 	}
-	patch := map[string]any{}
+	var patch map[string]any
 	if ok {
 		id, _, _ := unstructured.NestedString(bd.Object, "spec", "deploymentID")
 		patch = map[string]any{

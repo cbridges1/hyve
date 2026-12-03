@@ -65,7 +65,7 @@ func BrowserLogin(ctx context.Context, base string, open func(string) error, out
 	if err != nil {
 		return Session{}, err
 	}
-	defer ln.Close()
+	defer func() { _ = ln.Close() }()
 	port := ln.Addr().(*net.TCPAddr).Port
 
 	type result struct {
@@ -81,7 +81,7 @@ func BrowserLogin(ctx context.Context, base string, open func(string) error, out
 			return // ignore stray requests; keep waiting for the real one
 		}
 		if e := q.Get("error"); e != "" {
-			fmt.Fprint(w, "Sign-in was cancelled. You can close this window.")
+			_, _ = fmt.Fprint(w, "Sign-in was cancelled. You can close this window.")
 			trySend(resCh, result{err: fmt.Errorf("sign-in cancelled: %s", e)})
 			return
 		}
@@ -107,12 +107,12 @@ func BrowserLogin(ctx context.Context, base string, open func(string) error, out
 			}
 			s.ExpiresAt = ts
 		}
-		fmt.Fprint(w, "Signed in. You can close this window and return to the terminal.")
+		_, _ = fmt.Fprint(w, "Signed in. You can close this window and return to the terminal.")
 		trySend(resCh, result{s: s})
 	})
 	srv := &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
 	go func() { _ = srv.Serve(ln) }()
-	defer srv.Close()
+	defer func() { _ = srv.Close() }()
 
 	u, err := url.Parse(base + CLILoginPath)
 	if err != nil {
@@ -127,10 +127,10 @@ func BrowserLogin(ctx context.Context, base string, open func(string) error, out
 	}
 	u.RawQuery = q.Encode()
 
-	fmt.Fprintf(out, "Sign in in your browser:\n  %s\n", u)
+	_, _ = fmt.Fprintf(out, "Sign in in your browser:\n  %s\n", u)
 	if open != nil {
 		if err := open(u.String()); err != nil {
-			fmt.Fprintln(out, "(couldn't open a browser; open the link yourself on this machine, or sign in with --username and --password-stdin)")
+			_, _ = fmt.Fprintln(out, "(couldn't open a browser; open the link yourself on this machine, or sign in with --username and --password-stdin)")
 		}
 	}
 

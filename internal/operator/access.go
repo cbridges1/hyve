@@ -332,7 +332,7 @@ func applyTyped(ctx context.Context, c client.Client, obj client.Object) error {
 	}
 	u := &unstructured.Unstructured{Object: raw}
 	unstructured.RemoveNestedField(u.Object, "metadata", "creationTimestamp")
-	return c.Patch(ctx, u, client.Apply, client.FieldOwner(FieldManager), client.ForceOwnership)
+	return c.Apply(ctx, client.ApplyConfigurationFromUnstructured(u), client.FieldOwner(FieldManager), client.ForceOwnership)
 }
 
 // ConditionTrue reports whether a condition is True.

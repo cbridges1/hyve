@@ -139,7 +139,7 @@ func Save(ctx context.Context, home, dir string) (int, error) {
 	if err := os.MkdirAll(tmp, 0o700); err != nil {
 		return 0, err
 	}
-	defer os.RemoveAll(tmp)
+	defer func() { _ = os.RemoveAll(tmp) }()
 	c, err := newClusterctl(ctx)
 	if err != nil {
 		return 0, err

@@ -72,13 +72,13 @@ func envListCmd() *cobra.Command {
 			}
 			sort.Strings(sorted)
 			w := tabwriter.NewWriter(os.Stdout, 0, 0, 3, ' ', 0)
-			fmt.Fprintln(w, "ENVIRONMENT\tCLUSTERS\tCURRENT")
+			_, _ = fmt.Fprintln(w, "ENVIRONMENT\tCLUSTERS\tCURRENT")
 			for _, n := range sorted {
 				cur := ""
 				if n == s.env() {
 					cur = "*"
 				}
-				fmt.Fprintf(w, "%s\t%d\t%s\n", n, count[n], cur)
+				_, _ = fmt.Fprintf(w, "%s\t%d\t%s\n", n, count[n], cur)
 			}
 			return w.Flush()
 		},
@@ -188,7 +188,7 @@ func ContextCmd() *cobra.Command {
 				return err
 			}
 			w := tabwriter.NewWriter(os.Stdout, 0, 0, 3, ' ', 0)
-			fmt.Fprintln(w, "CURRENT\tNAME\tKIND\tURL\tUSER\tENVIRONMENT\tSESSION")
+			_, _ = fmt.Fprintln(w, "CURRENT\tNAME\tKIND\tURL\tUSER\tENVIRONMENT\tSESSION")
 			for _, s := range cfg.Servers {
 				cur := ""
 				if s.Name == cfg.Current {
@@ -207,7 +207,7 @@ func ContextCmd() *cobra.Command {
 				if env == "" {
 					env = DefaultEnvironment
 				}
-				fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", cur, s.Name, s.Kind, s.URL, dash(s.Username), env, sess)
+				_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", cur, s.Name, s.Kind, s.URL, dash(s.Username), env, sess)
 			}
 			return w.Flush()
 		},

@@ -416,7 +416,7 @@ is in no environment.`,
 			if all {
 				head = "ENVIRONMENT\t" + head
 			}
-			fmt.Fprintln(w, head)
+			_, _ = fmt.Fprintln(w, head)
 			importedVersions := s.importedVersions(cmd.Context(), ns)
 			// The host first, whatever the environment: it's in none.
 			l := s.localSummary(cmd.Context())
@@ -424,7 +424,7 @@ is in no environment.`,
 			if all {
 				row = "-\t" + row
 			}
-			fmt.Fprintln(w, row)
+			_, _ = fmt.Fprintln(w, row)
 			for i := range list.Items {
 				c := &list.Items[i]
 				class, _, _ := unstructured.NestedString(c.Object, "spec", "topology", "classRef", "name")
@@ -437,7 +437,7 @@ is in no environment.`,
 				if all {
 					row = c.GetNamespace() + "\t" + row
 				}
-				fmt.Fprintln(w, row)
+				_, _ = fmt.Fprintln(w, row)
 			}
 			return w.Flush()
 		},
@@ -935,7 +935,7 @@ func secretsFromEnv(ctx context.Context, s *session, t *templates.Template) erro
 				"stringData": data,
 			}}
 			if err := s.kube.ApplyObject(ctx, sec); err != nil {
-				return fmt.Errorf("Secret %s from $%s: %w", name, env, err)
+				return fmt.Errorf("Secret %s from $%s: %w", name, env, err) //nolint:staticcheck // "Secret" is the Kubernetes kind
 			}
 			logf("Secret %s/%s set from $%s (%d keys)", t.Namespace, name, env, len(data))
 		}
