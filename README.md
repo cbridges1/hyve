@@ -4,7 +4,7 @@
 
 # Hyve
 
-Kubernetes clusters from templates. A **ClusterTemplate** is a Cluster API ClusterClass with defaults, locked variables and an expiry schedule. hyve makes clusters from templates with [Cluster API](https://cluster-api.sigs.k8s.io/) and delivers what runs on them with [Fleet](https://fleet.rancher.io/). Its host endpoint is what users sign in to and what each cluster's agent connects to, so it replaces Rancher for the clusters it makes.
+Build Kubernetes clusters, deliver apps, control access. hyve makes clusters from templates with [Cluster API](https://cluster-api.sigs.k8s.io/), or imports ones you already have, and delivers what runs on them with [Fleet](https://fleet.rancher.io/). A **ClusterTemplate** is a Cluster API ClusterClass with defaults, locked variables and an expiry schedule. hyve's host endpoint is what users sign in to, what decides who reaches which cluster, and what each cluster's agent connects to.
 
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 

@@ -116,6 +116,11 @@ func Up(ctx context.Context, o Options) error {
 		}
 		o.Image = install.DevImage
 	}
+	if o.Image == install.DevImage && install.IsDevBuild() {
+		if msg := staleDevImage(ctx, o.Image); msg != "" {
+			o.Log("%s", msg)
+		}
+	}
 	dir := Dir(o.Home)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err

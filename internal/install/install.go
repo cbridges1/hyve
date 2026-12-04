@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -463,23 +464,56 @@ func waitDeployments(ctx context.Context, kc *kube.Client, ns string, logf func(
 			if err != nil {
 				return false, fmt.Sprintf("waiting for %s/%s", ns, n), nil
 			}
-			want, _, _ := unstructured.NestedInt64(d.Object, "spec", "replicas")
-			ready, _, _ := unstructured.NestedInt64(d.Object, "status", "availableReplicas")
-			if ready < want || want == 0 {
-				if err := pullFailure(ctx, kc, ns, d); err != nil {
+			if !rolledOut(d) {
+				if err := podFailure(ctx, kc, ns, d); err != nil {
 					return false, "", fmt.Errorf("%s/%s: %w", ns, n, err)
 				}
-				return false, fmt.Sprintf("waiting for %s/%s (%d/%d)", ns, n, ready, want), nil
+				return false, fmt.Sprintf("waiting for %s/%s (%s)", ns, n, rolloutProgress(d)), nil
 			}
 		}
 		return true, "", nil
 	})
 }
 
-// pullFailure reports a Deployment's pod whose image doesn't exist or
-// can't be had, which waiting won't fix. Other pull errors may be
+// crashRestarts is how many restarts make a crash-looping pod a failure
+// rather than a component waiting for another to come up (about a minute
+// and a half of Kubernetes' back-off).
+const crashRestarts = 3
+
+// crashLogLines is how much of a crashed container's log a failure shows.
+const crashLogLines = 15
+
+// rolledOut says whether a Deployment's latest spec is running everywhere,
+// as 'kubectl rollout status' decides: on an upgrade, the old pods keep it
+// available while the new ones may be crashing.
+func rolledOut(d *unstructured.Unstructured) bool {
+	n := func(f ...string) int64 { v, _, _ := unstructured.NestedInt64(d.Object, f...); return v }
+	want := n("spec", "replicas")
+	return want > 0 && n("status", "observedGeneration") >= d.GetGeneration() &&
+		n("status", "updatedReplicas") >= want && n("status", "replicas") == n("status", "updatedReplicas") &&
+		n("status", "availableReplicas") >= want
+}
+
+// rolloutProgress says how far a Deployment's rollout is, for the wait's
+// message.
+func rolloutProgress(d *unstructured.Unstructured) string {
+	n := func(f ...string) int64 { v, _, _ := unstructured.NestedInt64(d.Object, f...); return v }
+	want, updated := n("spec", "replicas"), n("status", "updatedReplicas")
+	switch {
+	case updated < want:
+		return fmt.Sprintf("%d/%d pods updated", updated, want)
+	case n("status", "replicas") > updated:
+		return "replacing the old pods"
+	default:
+		return fmt.Sprintf("%d/%d pods ready", n("status", "availableReplicas"), want)
+	}
+}
+
+// podFailure reports a Deployment's pod that waiting won't fix: its image
+// doesn't exist or can't be had, or it keeps crashing (with the end of its
+// log, e.g. a flag an older image doesn't know). Other pull errors may be
 // transient, so they're left to the timeout.
-func pullFailure(ctx context.Context, kc *kube.Client, ns string, d *unstructured.Unstructured) error {
+func podFailure(ctx context.Context, kc *kube.Client, ns string, d *unstructured.Unstructured) error {
 	sel, _, _ := unstructured.NestedStringMap(d.Object, "spec", "selector", "matchLabels")
 	if len(sel) == 0 {
 		return nil
@@ -524,9 +558,27 @@ func pullFailure(ctx context.Context, kc *kube.Client, ns string, d *unstructure
 			if reason == "InvalidImageName" || ((reason == "ErrImagePull" || reason == "ImagePullBackOff") && permanent) {
 				return fmt.Errorf("can't pull %s (%s): %s", image, reason, msg)
 			}
+			restarts, _, _ := unstructured.NestedInt64(c, "restartCount")
+			if reason == "CrashLoopBackOff" && restarts >= crashRestarts {
+				return fmt.Errorf("pod %s keeps crashing (%d restarts, image %s)%s", p.GetName(), restarts, image, lastLog(ctx, kc, ns, p.GetName(), name))
+			}
 		}
 	}
 	return nil
+}
+
+// lastLog is the end of a container's log from before its last restart,
+// to show with a crash, or "" when it can't be read.
+func lastLog(ctx context.Context, kc *kube.Client, ns, pod, container string) string {
+	if kc.Core == nil {
+		return ""
+	}
+	tail := int64(crashLogLines)
+	out, err := kc.Core.CoreV1().Pods(ns).GetLogs(pod, &corev1.PodLogOptions{Container: container, Previous: true, TailLines: &tail}).DoRaw(ctx)
+	if err != nil || len(strings.TrimSpace(string(out))) == 0 {
+		return ""
+	}
+	return ". Its last log lines:\n  " + strings.ReplaceAll(strings.TrimRight(string(out), "\n"), "\n", "\n  ")
 }
 
 // providerSet is the CAPI Operator providers a named provider needs.

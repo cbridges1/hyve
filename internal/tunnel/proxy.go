@@ -40,16 +40,29 @@ type Authenticate func(r *http.Request) (Identity, bool)
 // A cluster whose agent isn't connected (one that can't reach this host:
 // push delivery, docs: concepts/delivery) is reached directly instead, when Direct
 // gives its credentials: the same impersonation, with them.
+//
+// Authorize, when set, decides first whether the caller may reach the
+// cluster at all, so a child's grants to system:authenticated don't reach
+// every hyve user.
 type Proxy struct {
 	Server       *Server
 	Authenticate Authenticate
+	// Authorize returns an error when ident may not reach cluster id;
+	// apierrors' Forbidden and NotFound become 403 and 404.
+	Authorize func(ctx context.Context, ident Identity, id string) error
 	// Direct returns a client config for a cluster's API server (its CAPI
 	// kubeconfig); nil, or an error, means no direct path.
 	Direct func(ctx context.Context, id string) (*rest.Config, error)
 
 	mu         sync.Mutex
 	transports map[string]cachedTransport
+	allowed    map[string]time.Time
 }
+
+// allowTTL is how long an Authorize that passed is trusted for the same
+// user, groups and cluster, so a watch or a page of requests doesn't each
+// cost a SubjectAccessReview.
+const allowTTL = 30 * time.Second
 
 type cachedTransport struct {
 	key string
@@ -70,6 +83,12 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeStatus(w, http.StatusUnauthorized, "Unauthorized", "sign in with 'hyve login' first")
 		return
 	}
+	// A watch, exec or port-forward ends when the session does.
+	r, stop := WhileSignedIn(r, func(context.Context) bool {
+		_, ok := p.Authenticate(r)
+		return ok
+	})
+	defer stop()
 	p.serveAs(w, r, ident)
 }
 
@@ -78,6 +97,18 @@ func (p *Proxy) serveAs(w http.ResponseWriter, r *http.Request, ident Identity) 
 	id, path, _ := strings.Cut(rest, "/")
 	w, done := audit.Start(w, r, ident.KubeUser(), ident.KubeGroups(), id)
 	defer done()
+	if err := p.authorize(r.Context(), ident, id); err != nil {
+		switch {
+		case apierrors.IsForbidden(err):
+			writeStatus(w, http.StatusForbidden, "Forbidden", err.Error())
+		case apierrors.IsNotFound(err):
+			writeStatus(w, http.StatusNotFound, "NotFound", err.Error())
+		default:
+			log.Printf("tunnel: authorizing %s for %s: %v", ident.KubeUser(), id, err)
+			writeStatus(w, http.StatusInternalServerError, "InternalError", "checking access to the cluster failed")
+		}
+		return
+	}
 	agent, err := p.Server.Registry.Get(r.Context(), id)
 	if (apierrors.IsNotFound(err) || (err == nil && (agent.Address == "" || !p.Server.Connected(id)))) && p.Direct != nil {
 		if cfg, derr := p.Direct(r.Context(), id); derr == nil {
@@ -109,6 +140,40 @@ func (p *Proxy) serveAs(w http.ResponseWriter, r *http.Request, ident Identity) 
 	forward(w, r, id, path, ident, target, rt, "Bearer "+agent.ServiceAccountToken, "through its agent")
 }
 
+func (p *Proxy) authorize(ctx context.Context, ident Identity, id string) error {
+	if p.Authorize == nil {
+		return nil
+	}
+	key := ident.KubeUser() + "\x00" + strings.Join(ident.KubeGroups(), "\x00") + "\x00\x00" + id
+	now := time.Now()
+	p.mu.Lock()
+	until, ok := p.allowed[key]
+	p.mu.Unlock()
+	if ok && now.Before(until) {
+		return nil
+	}
+	if err := p.Authorize(ctx, ident, id); err != nil {
+		return err
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.allowed == nil || len(p.allowed) > 10000 {
+		p.allowed = map[string]time.Time{}
+	}
+	p.allowed[key] = now.Add(allowTTL)
+	return nil
+}
+
+// SandboxResponse marks a proxied response so a browser never runs it as
+// a page of this host: a Service or Pod's own HTML reached through the
+// API's proxy subresources would otherwise run on hyve's origin, with the
+// signed-in user's session.
+func SandboxResponse(resp *http.Response) error {
+	resp.Header.Set("Content-Security-Policy", "sandbox; default-src 'none'")
+	resp.Header.Set("X-Content-Type-Options", "nosniff")
+	return nil
+}
+
 // forward sends r to target as ident: the caller's credentials and any
 // impersonation it asked for are dropped, auth (if any) is the host's own
 // for that cluster, and the caller is impersonated.
@@ -136,8 +201,9 @@ func forward(w http.ResponseWriter, r *http.Request, id, path string, ident Iden
 			pr.Out.URL.RawPath = ""
 			pr.Out.Host = target.Host
 		},
-		Transport:     rt,
-		FlushInterval: -1,
+		Transport:      rt,
+		FlushInterval:  -1,
+		ModifyResponse: SandboxResponse,
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
 			if errors.Is(err, context.Canceled) {
 				return

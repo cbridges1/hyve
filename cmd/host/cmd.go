@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"net/netip"
 	"os"
 	"os/signal"
 	"strings"
@@ -26,7 +27,6 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/client-go/rest"
-	"k8s.io/client-go/tools/clientcmd"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/cache"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -35,7 +35,9 @@ import (
 	"github.com/cbridges1/hyve/internal/audit"
 	"github.com/cbridges1/hyve/internal/email"
 	"github.com/cbridges1/hyve/internal/hostapi"
+	"github.com/cbridges1/hyve/internal/importer"
 	"github.com/cbridges1/hyve/internal/install"
+	"github.com/cbridges1/hyve/internal/kube"
 	"github.com/cbridges1/hyve/internal/shell"
 	"github.com/cbridges1/hyve/internal/signin"
 	"github.com/cbridges1/hyve/internal/tunnel"
@@ -56,6 +58,7 @@ var (
 	bootstrapSecret string
 	caCertsFile     string
 	localUser       string
+	trustedProxies  []string
 	serveUI         bool
 	publicURL       string
 	oidcCfg         signin.OIDCConfig
@@ -106,6 +109,7 @@ func init() {
 	runCmd.Flags().StringVar(&bootstrapSecret, "bootstrap-secret", "bootstrap-secret", "Secret holding the first admin's bootstrapPassword")
 	runCmd.Flags().StringVar(&adminEmail, "admin-email", "", "the admin user's email address, set when it has none: it can sign in with it and get password resets")
 	runCmd.Flags().BoolVar(&serveUI, "ui", false, "serve hyve's own UI at / (built into the binary with 'task ui')")
+	runCmd.Flags().StringSliceVar(&trustedProxies, "trusted-proxies", nil, "addresses or CIDRs of proxies in front of the host (an ingress, a tunnel) whose X-Forwarded-For is believed, so sign-in limits see each client's own address")
 	runCmd.Flags().StringVar(&localUser, "local-user", "", "sign browsers at 127.0.0.1 or localhost in as this user without a password (local mode only: never on a host others can reach)")
 	f := runCmd.Flags()
 	f.StringVar(&publicURL, "public-url", "", "the host's address as browsers reach it (needed for single sign-in's callback, and for the link in password-reset emails)")
@@ -167,6 +171,17 @@ func run(ctx context.Context) error {
 	srv := signin.NewServer(store, proxy, Version)
 	srv.LocalUser = localUser
 	srv.NoPasswords = noPasswords
+	for _, p := range trustedProxies {
+		pfx, err := netip.ParsePrefix(p)
+		if err != nil {
+			addr, aerr := netip.ParseAddr(p)
+			if aerr != nil {
+				return fmt.Errorf("--trusted-proxies: %q isn't an address or CIDR", p)
+			}
+			pfx = netip.PrefixFrom(addr.Unmap(), addr.Unmap().BitLen())
+		}
+		srv.TrustedProxies = append(srv.TrustedProxies, pfx.Masked())
+	}
 	srv.PublicURL = publicURL
 	if smtp.Host != "" {
 		// From the environment, so it's never on the command line.
@@ -226,13 +241,26 @@ func run(ctx context.Context) error {
 		if err := c.Get(ctx, types.NamespacedName{Namespace: ns, Name: name + "-kubeconfig"}, &sec); err != nil {
 			return nil, err
 		}
-		return clientcmd.RESTConfigFromKubeConfig(sec.Data["value"])
+		// Only the Secret Cluster API (or hyve's import) keeps for the
+		// cluster, and only inline credentials: the host reads it with its
+		// own access, so a file path or command in it would be the host's.
+		if sec.Type != importer.KubeconfigSecretType || sec.Labels[importer.ClusterNameLabel] != name {
+			return nil, apierrors.NewNotFound(schema.GroupResource{Resource: "clusters"}, id)
+		}
+		return kube.InlineRESTConfig(sec.Data["value"])
 	}}
 	api := &hostapi.API{Config: cfg, Identify: srv.SessionIdentity, DefaultTemplateNamespace: install.DefaultTemplateNamespace,
 		Child: func(id string, ident signin.Identity) (*rest.Config, error) {
 			return children.RESTConfig(id, ident), nil
 		},
 		ChildAdmin: children.AdminConfig,
+	}
+	children.Authorize = func(ctx context.Context, ident tunnel.Identity, id string) error {
+		si, ok := ident.(signin.Identity)
+		if !ok {
+			return apierrors.NewForbidden(schema.GroupResource{Group: "cluster.x-k8s.io", Resource: "clusters"}, id, errors.New("not a signed-in user"))
+		}
+		return api.MayReach(ctx, si, id)
 	}
 	if shellImage != "" {
 		api.Shells = &shell.Manager{Image: shellImage}

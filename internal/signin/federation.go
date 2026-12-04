@@ -49,11 +49,35 @@ func ValidateTrustedCI(t hyvev1alpha1.TrustedCI) error {
 		return errors.New("the issuer must be an https:// URL")
 	}
 	for _, k := range bindingClaims {
-		if v, ok := t.Claims[k]; ok && strings.Trim(v, "*") != "" {
+		if v, ok := t.Claims[k]; ok && pins(k, v) {
 			return nil
 		}
 	}
-	return fmt.Errorf("pin the repository or project with one of these claims: %s", strings.Join(bindingClaims, ", "))
+	return fmt.Errorf("pin the repository or project with one of these claims, with at least its owner written out (org/* or org/repo, not repo:* or o*): %s", strings.Join(bindingClaims, ", "))
+}
+
+// subPrefixes are how CI systems start a token's sub before its owner
+// (GitHub, GitLab, Buildkite): not part of the pin.
+var subPrefixes = []string{"repo:", "project_path:", "organization:"}
+
+// pins says whether value, a pattern for a binding claim, names at least
+// one owner, organization or project whole. Single-value claims (an owner,
+// an ID, a slug) take no '*'. Paths (sub, repository, project_path) need
+// a whole first segment before any '*': org/* pins org, o* doesn't.
+func pins(claim, value string) bool {
+	switch claim {
+	case "sub", "repository", "project_path":
+	default:
+		return value != "" && !strings.Contains(value, "*")
+	}
+	literal, _, _ := strings.Cut(value, "*")
+	if claim == "sub" {
+		for _, p := range subPrefixes {
+			literal = strings.TrimPrefix(literal, p)
+		}
+	}
+	i := strings.IndexAny(literal, "/:")
+	return i > 0
 }
 
 // claimMatches compares a claim with a TrustedCI value, where '*' matches
@@ -226,7 +250,7 @@ func (s *Server) handleCILogin(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "InvalidBodyContent", "the request body isn't valid JSON")
 		return
 	}
-	addrKey := "addr:" + clientAddr(r)
+	addrKey := "addr:" + s.clientAddr(r)
 	if s.addrLimit.Blocked(addrKey) {
 		writeError(w, http.StatusTooManyRequests, "TooManyRequests", "too many failed sign-ins; try again later")
 		return

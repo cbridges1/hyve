@@ -44,6 +44,9 @@ func ClassURL(fetchURL, name string) (string, error) {
 // timeout) for the provider's kinds, which an operator install adds a
 // little after the provider object is applied.
 func AddClusterClass(ctx context.Context, kc *kube.Client, url, namespace string, vars map[string]string, timeout time.Duration) ([]string, error) {
+	if err := mayCreate(ctx, kc, "cluster.x-k8s.io", "clusterclasses", namespace); err != nil {
+		return nil, err
+	}
 	raw, err := fetchManifest(ctx, url)
 	if err != nil {
 		return nil, err

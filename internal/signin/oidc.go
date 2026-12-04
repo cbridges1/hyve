@@ -30,8 +30,13 @@ import (
 	"github.com/coreos/go-oidc/v3/oidc"
 	"golang.org/x/oauth2"
 	corev1 "k8s.io/api/core/v1"
+	rbacv1 "k8s.io/api/rbac/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	hyvev1alpha1 "github.com/cbridges1/hyve/internal/apis/hyve/v1alpha1"
@@ -481,6 +486,11 @@ func (o *OIDC) user(ctx context.Context, who oidcIdentity) (*hyvev1alpha1.User, 
 		if n > 1 {
 			name = fmt.Sprintf("%s-%d", base, n)
 		}
+		if bound, err := o.nameBound(ctx, name); err != nil {
+			return nil, err
+		} else if bound {
+			continue
+		}
 		u := &hyvev1alpha1.User{
 			ObjectMeta: metav1.ObjectMeta{Name: name, Labels: map[string]string{labelSubject: label}},
 			Spec: hyvev1alpha1.UserSpec{
@@ -501,6 +511,63 @@ func (o *OIDC) user(ctx context.Context, who oidcIdentity) (*hyvev1alpha1.User, 
 		return u, nil
 	}
 	return nil, fmt.Errorf("no free username for %q", base)
+}
+
+// reservedNames are never given to someone from the provider, even when
+// no User has them: hyve:admin is bound to cluster-admin by the chart.
+var reservedNames = map[string]bool{BootstrapAdmin: true}
+
+var clusterAccessListGVK = schema.GroupVersionKind{Group: "hyve.io", Version: "v1alpha1", Kind: "ClusterAccessList"}
+
+// nameBound says whether a new User may not take name: it's reserved, or
+// something on the management cluster still grants to hyve:<name> (a
+// binding, or a ClusterAccess), left from a User that was deleted. Whoever
+// got the name next would inherit it.
+func (o *OIDC) nameBound(ctx context.Context, name string) (bool, error) {
+	if reservedNames[name] {
+		return true, nil
+	}
+	kubeName := UserPrefix + name
+	names := func(subjects []rbacv1.Subject) bool {
+		for _, s := range subjects {
+			if s.Kind == rbacv1.UserKind && s.Name == kubeName {
+				return true
+			}
+		}
+		return false
+	}
+	var crbs rbacv1.ClusterRoleBindingList
+	if err := o.Store.Client.List(ctx, &crbs); err != nil {
+		return false, err
+	}
+	for _, b := range crbs.Items {
+		if names(b.Subjects) {
+			return true, nil
+		}
+	}
+	var rbs rbacv1.RoleBindingList
+	if err := o.Store.Client.List(ctx, &rbs); err != nil {
+		return false, err
+	}
+	for _, b := range rbs.Items {
+		if names(b.Subjects) {
+			return true, nil
+		}
+	}
+	var cas unstructured.UnstructuredList
+	cas.SetGroupVersionKind(clusterAccessListGVK)
+	if err := o.Store.Client.List(ctx, &cas); err != nil {
+		if meta.IsNoMatchError(err) || runtime.IsNotRegisteredError(err) {
+			return false, nil
+		}
+		return false, err
+	}
+	for _, ca := range cas.Items {
+		if u, _, _ := unstructured.NestedString(ca.Object, "spec", "user"); u == name {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // AuthMethods is GET /v1-public/auth-methods: how the sign-in page offers

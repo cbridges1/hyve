@@ -7,6 +7,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/netip"
 	"strings"
 	"time"
 
@@ -48,23 +49,46 @@ type Server struct {
 	// Mailer, if set, sends email instead of SMTP (tests).
 	Mailer func(ctx context.Context, settings email.Settings, to string, tmpl email.Template, data any) error
 
+	// TrustedProxies are the addresses of proxies in front of the host
+	// (an ingress, a tunnel) whose X-Forwarded-For is believed, so limits
+	// and sessions see the real client, not the proxy.
+	TrustedProxies []netip.Prefix
+
 	userLimit *limiter
+	userTotal *limiter
 	addrLimit *limiter
 	nsCache   namespacesCache
 	ci        ciVerifier
 }
 
-// NewServer returns a Server with Rancher-like limits on failed sign-ins:
-// 5 per user, or 20 per client address, in 15 minutes locks that user or
-// address out for 15 minutes.
+// NewServer returns a Server with limits on failed sign-ins, each over 15
+// minutes and locking out for 15: 5 for a user from one client address
+// (so someone else's guesses don't lock a user out everywhere), 50 for a
+// user from anywhere, and 20 from one client address.
 func NewServer(store *Store, proxy http.Handler, version string) *Server {
 	return &Server{
 		Store:     store,
 		Proxy:     proxy,
 		Version:   version,
 		userLimit: newLimiter(5, 15*time.Minute, 15*time.Minute),
+		userTotal: newLimiter(50, 15*time.Minute, 15*time.Minute),
 		addrLimit: newLimiter(20, 15*time.Minute, 15*time.Minute),
 	}
+}
+
+// userBlocked, userFailed and userSucceeded apply both per-user limits:
+// key is the user's, addr the client's.
+func (s *Server) userBlocked(key, addr string) bool {
+	return s.userLimit.Blocked(key+"|"+addr) || s.userTotal.Blocked(key)
+}
+
+func (s *Server) userFailed(key, addr string) {
+	s.userLimit.Fail(key + "|" + addr)
+	s.userTotal.Fail(key)
+}
+
+func (s *Server) userSucceeded(key, addr string) {
+	s.userLimit.Succeed(key + "|" + addr)
 }
 
 // Handler returns the HTTP routes.
@@ -112,7 +136,7 @@ func (s *Server) Handler() http.Handler {
 	if s.UI != nil {
 		mux.Handle("/", s.UI)
 	}
-	return withClient(mux)
+	return s.withClient(mux)
 }
 
 type apiError struct {
@@ -166,12 +190,43 @@ type LoginResponse struct {
 	Type      string `json:"type"`
 }
 
-func clientAddr(r *http.Request) string {
+// clientAddr is the address a request came from: the connection's, or,
+// when that's a trusted proxy, the nearest untrusted address in
+// X-Forwarded-For (later entries are added by nearer proxies; earlier ones
+// are whatever the client sent).
+func (s *Server) clientAddr(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
-		return r.RemoteAddr
+		host = r.RemoteAddr
+	}
+	if !s.trusted(host) {
+		return host
+	}
+	hops := strings.Split(strings.Join(r.Header.Values("X-Forwarded-For"), ","), ",")
+	for i := len(hops) - 1; i >= 0; i-- {
+		h := strings.TrimSpace(hops[i])
+		if _, err := netip.ParseAddr(h); err != nil {
+			break
+		}
+		if !s.trusted(h) {
+			return h
+		}
+		host = h
 	}
 	return host
+}
+
+func (s *Server) trusted(addr string) bool {
+	ip, err := netip.ParseAddr(addr)
+	if err != nil {
+		return false
+	}
+	for _, p := range s.TrustedProxies {
+		if p.Contains(ip.Unmap()) {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
@@ -200,8 +255,9 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req.Username = name
-	userKey, addrKey := "user:"+req.Username, "addr:"+clientAddr(r)
-	if s.userLimit.Blocked(userKey) || s.addrLimit.Blocked(addrKey) {
+	addr := s.clientAddr(r)
+	userKey, addrKey := "user:"+req.Username, "addr:"+addr
+	if s.userBlocked(userKey, addr) || s.addrLimit.Blocked(addrKey) {
 		writeError(w, http.StatusTooManyRequests, "TooManyRequests", "too many failed sign-ins; try again later")
 		return
 	}
@@ -209,7 +265,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	token, expiresAt, err := s.Store.Login(r.Context(), req.Username, req.Password, req.NewPassword)
 	switch {
 	case errors.Is(err, ErrInvalidCredentials):
-		s.userLimit.Fail(userKey)
+		s.userFailed(userKey, addr)
 		s.addrLimit.Fail(addrKey)
 		writeError(w, http.StatusUnauthorized, "Unauthorized", ErrInvalidCredentials.Error())
 		return
@@ -224,7 +280,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "ServerError", "sign-in failed")
 		return
 	}
-	s.userLimit.Succeed(userKey)
+	s.userSucceeded(userKey, addr)
 	s.addrLimit.Succeed(addrKey)
 	if req.NewPassword != "" {
 		s.notify(s.userEmail(r.Context(), req.Username), email.TemplatePasswordChanged, email.PasswordChangedData{Username: req.Username})

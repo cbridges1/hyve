@@ -11,6 +11,7 @@ import (
 
 	"github.com/cbridges1/hyve/internal/clusters"
 	"github.com/cbridges1/hyve/internal/importer"
+	"github.com/cbridges1/hyve/internal/kube"
 	"github.com/cbridges1/hyve/internal/signin"
 	"github.com/cbridges1/hyve/internal/templates"
 )
@@ -98,6 +99,12 @@ func (a *API) importCluster(w http.ResponseWriter, r *http.Request, ident signin
 			writeError(w, http.StatusBadRequest, "this kubeconfig signs in by running a command, which only works on your machine: import it with 'hyve cluster import' instead")
 			return
 		}
+	}
+	// The host is what connects with it, so a file path in it would be
+	// one of the host's own files (its ServiceAccount token).
+	if err := kube.CheckInline(raw); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error()+": paste one with the certificates and token in it, or import it with 'hyve cluster import'")
+		return
 	}
 	cfg, err := clientcmd.NewDefaultClientConfig(*raw, &clientcmd.ConfigOverrides{}).ClientConfig()
 	if err != nil {

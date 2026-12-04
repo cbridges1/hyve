@@ -48,13 +48,13 @@ type clientInfo struct{ userAgent, address string }
 
 // withClient keeps where a request came from in its context, for the
 // sessions it starts.
-func withClient(h http.Handler) http.Handler {
+func (s *Server) withClient(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ua := r.UserAgent()
 		if len(ua) > maxUserAgent {
 			ua = ua[:maxUserAgent]
 		}
-		ctx := context.WithValue(r.Context(), clientKey{}, clientInfo{userAgent: ua, address: clientAddr(r)})
+		ctx := context.WithValue(r.Context(), clientKey{}, clientInfo{userAgent: ua, address: s.clientAddr(r)})
 		h.ServeHTTP(w, r.WithContext(ctx))
 	})
 }

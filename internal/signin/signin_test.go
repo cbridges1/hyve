@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"strings"
 	"testing"
 	"time"
@@ -315,6 +316,48 @@ func TestLoginRateLimit(t *testing.T) {
 	}
 	rec := postJSON(t, h, "/v1-public/login", "", LoginRequest{Username: "alice", Password: "correct-horse-battery"})
 	assert.Equal(t, http.StatusTooManyRequests, rec.Code, "locked out, even with the right password")
+}
+
+// Someone else's wrong guesses lock a user out only from their address;
+// from a trusted proxy, the address is the client's in X-Forwarded-For.
+func TestLoginLockoutPerAddress(t *testing.T) {
+	s, _ := newStore(t, nil)
+	addUser(t, s, "alice", "correct-horse-battery")
+	srv := NewServer(s, nil, "test")
+	srv.TrustedProxies = []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8")}
+	h := srv.Handler()
+	login := func(client, pw string) int {
+		b, _ := json.Marshal(LoginRequest{Username: "alice", Password: pw})
+		req := httptest.NewRequest(http.MethodPost, "/v1-public/login", bytes.NewReader(b))
+		req.RemoteAddr = "10.1.2.3:5555"
+		req.Header.Set("X-Forwarded-For", "203.0.113.9, "+client)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec.Code
+	}
+	for range 5 {
+		require.Equal(t, http.StatusUnauthorized, login("198.51.100.7", "wrong-wrong-wrong"))
+	}
+	assert.Equal(t, http.StatusTooManyRequests, login("198.51.100.7", "correct-horse-battery"), "the guesser is locked out")
+	assert.Equal(t, http.StatusCreated, login("192.0.2.50", "correct-horse-battery"), "alice, elsewhere, isn't")
+}
+
+func TestClientAddr(t *testing.T) {
+	srv := &Server{TrustedProxies: []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8")}}
+	for _, tc := range []struct{ remote, xff, want string }{
+		{"192.0.2.1:1", "203.0.113.9", "192.0.2.1"},                 // not a trusted proxy: its header is ignored
+		{"10.0.0.2:1", "203.0.113.9, 198.51.100.7", "198.51.100.7"}, // the nearest untrusted hop
+		{"10.0.0.2:1", "198.51.100.7, 10.0.0.9", "198.51.100.7"},    // through two proxies
+		{"10.0.0.2:1", "", "10.0.0.2"},
+		{"10.0.0.2:1", "garbage, 198.51.100.7", "198.51.100.7"},
+	} {
+		r := httptest.NewRequest(http.MethodGet, "/", nil)
+		r.RemoteAddr = tc.remote
+		if tc.xff != "" {
+			r.Header.Set("X-Forwarded-For", tc.xff)
+		}
+		assert.Equal(t, tc.want, srv.clientAddr(r), "%s %q", tc.remote, tc.xff)
+	}
 }
 
 func TestMustChangePasswordEndpoint(t *testing.T) {
