@@ -20,6 +20,7 @@ import (
 
 	"github.com/cbridges1/hyve/internal/clusters"
 	"github.com/cbridges1/hyve/internal/importer"
+	"github.com/cbridges1/hyve/internal/kube"
 	"github.com/cbridges1/hyve/internal/templates"
 )
 
@@ -224,7 +225,7 @@ func (r *ImportedControlPlane) kubeconfig(ctx context.Context, ns, name string) 
 }
 
 func probeVersion(_ context.Context, kubeconfig []byte) (string, error) {
-	cfg, err := clientcmd.RESTConfigFromKubeConfig(kubeconfig)
+	cfg, err := kube.InlineRESTConfig(kubeconfig)
 	if err != nil {
 		return "", err
 	}

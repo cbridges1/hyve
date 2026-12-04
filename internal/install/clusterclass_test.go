@@ -9,7 +9,14 @@ import (
 	"testing"
 	"time"
 
+	authorizationv1 "k8s.io/api/authorization/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
+	kubefake "k8s.io/client-go/kubernetes/fake"
+	k8stesting "k8s.io/client-go/testing"
+
+	"github.com/cbridges1/hyve/internal/kube"
 )
 
 func TestClassURL(t *testing.T) {
@@ -85,7 +92,7 @@ metadata: {name: ${CLASS_NAME}}
 		"/empty.yaml":   "nothing in it",
 		"/missing.yaml": "404",
 	} {
-		_, err := AddClusterClass(context.Background(), nil, srv.URL+path, "capi-clusters", nil, time.Second)
+		_, err := AddClusterClass(context.Background(), reviewing(true), srv.URL+path, "capi-clusters", nil, time.Second)
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: %v, want an error containing %q", path, err, want)
 		}
@@ -122,5 +129,49 @@ func TestFetchManifestRetries(t *testing.T) {
 	}
 	if _, err := fetchManifest(context.Background(), srv.URL+"/gone.yaml"); err == nil || hits["/gone.yaml"] != 1 {
 		t.Errorf("404: %v after %d tries; want an error after 1", err, hits["/gone.yaml"])
+	}
+}
+
+// reviewing is a client whose SelfSubjectAccessReviews answer allowed.
+func reviewing(allowed bool) *kube.Client {
+	cs := kubefake.NewClientset()
+	cs.PrependReactor("create", "selfsubjectaccessreviews", func(a k8stesting.Action) (bool, runtime.Object, error) {
+		r := a.(k8stesting.CreateAction).GetObject().(*authorizationv1.SelfSubjectAccessReview)
+		r.Status.Allowed = allowed
+		return true, r, nil
+	})
+	return &kube.Client{Core: cs}
+}
+
+// Someone who can't create ClusterClasses there gets nothing fetched.
+func TestAddClusterClassChecksFirst(t *testing.T) {
+	hits := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { hits++ }))
+	defer srv.Close()
+	_, err := AddClusterClass(context.Background(), reviewing(false), srv.URL+"/c.yaml", "capi-clusters", nil, time.Second)
+	if !apierrors.IsForbidden(err) || hits != 0 {
+		t.Fatalf("got %v after %d fetches, want Forbidden and none", err, hits)
+	}
+}
+
+// For the host's users, fetches are https only, to public addresses.
+func TestPublicOnlyFetch(t *testing.T) {
+	hits := 0
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { hits++ }))
+	defer srv.Close()
+	ctx := PublicOnly(context.Background())
+	if _, err := fetchManifest(ctx, "http://example.com/c.yaml"); err == nil || !strings.Contains(err.Error(), "https") {
+		t.Errorf("http: %v, want refused", err)
+	}
+	if _, err := fetchManifest(ctx, srv.URL+"/c.yaml"); !errors.Is(err, errNotPublic) || hits != 0 {
+		t.Errorf("loopback: %v after %d hits, want errNotPublic", err, hits)
+	}
+	for _, a := range []string{"10.0.0.1:443", "169.254.169.254:443", "[::1]:443", "100.64.1.1:443", "[::ffff:192.168.1.1]:443"} {
+		if err := publicDial("tcp", a, nil); !errors.Is(err, errNotPublic) {
+			t.Errorf("%s: %v, want refused", a, err)
+		}
+	}
+	if err := publicDial("tcp", "140.82.112.3:443", nil); err != nil {
+		t.Errorf("a public address: %v", err)
 	}
 }

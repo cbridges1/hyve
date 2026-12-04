@@ -36,6 +36,7 @@ import (
 	"github.com/cbridges1/hyve/internal/shell"
 	"github.com/cbridges1/hyve/internal/signin"
 	"github.com/cbridges1/hyve/internal/templates"
+	"github.com/cbridges1/hyve/internal/tunnel"
 )
 
 // maxBody bounds what a request may send: YAML for render and import.
@@ -88,6 +89,12 @@ func (a *API) authed(h func(http.ResponseWriter, *http.Request, signin.Identity)
 			writeError(w, http.StatusUnauthorized, "sign in first (a cookie needs the "+signin.UIHeader+" header)")
 			return
 		}
+		// A watch or a shell's terminal ends when the session does.
+		r, stop := tunnel.WhileSignedIn(r, func(context.Context) bool {
+			_, ok := a.Identify(r)
+			return ok
+		})
+		defer stop()
 		h(w, r, ident)
 	}
 }
@@ -143,7 +150,7 @@ func (a *API) addProvider(w http.ResponseWriter, r *http.Request, ident signin.I
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	msg, err := install.AddProvider(r.Context(), kc, req)
+	msg, err := install.AddProvider(install.PublicOnly(r.Context()), kc, req)
 	if err != nil {
 		writeError(w, statusOf(err), err.Error())
 		return
@@ -189,7 +196,7 @@ func (a *API) addClusterClass(w http.ResponseWriter, r *http.Request, ident sign
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	applied, err := install.AddClusterClass(r.Context(), kc, url, ns, req.Variables, 20*time.Second)
+	applied, err := install.AddClusterClass(install.PublicOnly(r.Context()), kc, url, ns, req.Variables, 20*time.Second)
 	if err != nil {
 		writeError(w, statusOf(err), err.Error())
 		return

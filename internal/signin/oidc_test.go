@@ -15,6 +15,8 @@ import (
 	jose "github.com/go-jose/go-jose/v4"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	rbacv1 "k8s.io/api/rbac/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	hyvev1alpha1 "github.com/cbridges1/hyve/internal/apis/hyve/v1alpha1"
@@ -169,6 +171,24 @@ func TestOIDCSignIn(t *testing.T) {
 	idp.claims["sub"] = "u-2"
 	resp = signInWith(t, ts, idp, "forged")
 	assert.Empty(t, oidcSessionCookie(resp))
+}
+
+// A newcomer never gets a reserved name, or one whose deleted User left
+// grants behind: they'd inherit them.
+func TestOIDCNewUserAvoidsBoundNames(t *testing.T) {
+	ts, store, idp := newOIDCHost(t, OIDCConfig{})
+	ctx := context.Background()
+	require.NoError(t, store.Client.Create(ctx, &rbacv1.RoleBinding{
+		ObjectMeta: metav1.ObjectMeta{Name: "old-bob", Namespace: "prod"},
+		RoleRef:    rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: "admin"},
+		Subjects:   []rbacv1.Subject{{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: "hyve:bob"}},
+	}))
+	for sub, want := range map[string]string{"admin": "admin-2", "bob": "bob-2", "carol": "carol"} {
+		idp.claims = map[string]any{"sub": "s-" + sub, "preferred_username": sub, "email": sub + "@example.com"}
+		ident, err := store.Lookup(ctx, oidcSessionCookie(signInWith(t, ts, idp, "good-code")))
+		require.NoError(t, err)
+		assert.Equal(t, want, ident.Username, sub)
+	}
 }
 
 func TestOIDCAllowedDomainsAndGroups(t *testing.T) {

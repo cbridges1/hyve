@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/cbridges1/hyve/internal/audit"
+	"github.com/cbridges1/hyve/internal/tunnel"
 	"k8s.io/client-go/rest"
 )
 
@@ -87,8 +88,9 @@ func newReverseProxy(target *url.URL, transport http.RoundTripper) *httputil.Rev
 			pr.Out.URL.RawPath = ""
 			pr.Out.Host = target.Host
 		},
-		Transport:     transport,
-		FlushInterval: -1, // stream watches and logs as they arrive
+		Transport:      transport,
+		FlushInterval:  -1, // stream watches and logs as they arrive
+		ModifyResponse: tunnel.SandboxResponse,
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
 			if errors.Is(err, context.Canceled) {
 				return
@@ -145,5 +147,11 @@ func (p *LocalProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	w, done := audit.Start(w, r, ident.KubeUser(), ident.KubeGroups(), LocalClusterID)
 	defer done()
+	// A watch, exec or port-forward ends when the session does.
+	r, stop := tunnel.WhileSignedIn(r, func(ctx context.Context) bool {
+		_, err := p.sessions.Lookup(ctx, token)
+		return err == nil || !errors.Is(err, ErrInvalidSession)
+	})
+	defer stop()
 	p.impersonate.ServeHTTP(w, r)
 }

@@ -6,7 +6,6 @@ import (
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/client-go/kubernetes"
-	"k8s.io/client-go/tools/clientcmd"
 
 	"github.com/cbridges1/hyve/internal/helmrel"
 	"github.com/cbridges1/hyve/internal/kube"
@@ -46,7 +45,7 @@ type pushChild struct {
 }
 
 func defaultPushChild(kubeconfig []byte) (Child, error) {
-	cfg, err := clientcmd.RESTConfigFromKubeConfig(kubeconfig)
+	cfg, err := kube.InlineRESTConfig(kubeconfig)
 	if err != nil {
 		return nil, err
 	}

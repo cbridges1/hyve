@@ -44,6 +44,10 @@ const (
 // ClusterNameLabel is Cluster API's label naming an object's Cluster.
 const ClusterNameLabel = "cluster.x-k8s.io/cluster-name"
 
+// KubeconfigSecretType is the type of the <name>-kubeconfig Secrets Cluster
+// API keeps, and that Create makes for an imported cluster.
+const KubeconfigSecretType = "cluster.x-k8s.io/secret"
+
 // Access is what Prepare made: a kubeconfig for the cluster's hyve-import
 // ServiceAccount and the Kubernetes version it reports.
 type Access struct {
@@ -138,7 +142,7 @@ func Create(ctx context.Context, dc dynamic.Interface, c *unstructured.Unstructu
 	}
 	lbl := map[string]any{ClusterNameLabel: name, clusters.LabelManagedBy: clusters.ManagedBy}
 	sec := &unstructured.Unstructured{Object: map[string]any{
-		"apiVersion": "v1", "kind": "Secret", "type": "cluster.x-k8s.io/secret",
+		"apiVersion": "v1", "kind": "Secret", "type": KubeconfigSecretType,
 		"metadata": map[string]any{"name": name + "-kubeconfig", "namespace": ns, "labels": lbl,
 			"ownerReferences": []any{map[string]any{"apiVersion": "cluster.x-k8s.io/v1beta2", "kind": "Cluster", "name": name, "uid": string(created.GetUID())}}},
 		"stringData": map[string]any{"value": string(kubeconfig)},
@@ -197,7 +201,7 @@ var agents = []struct{ namespace, name string }{
 // What Fleet deployed stays. It's best effort: an unreachable cluster keeps
 // them.
 func Detach(ctx context.Context, kubeconfig []byte) error {
-	cfg, err := clientcmd.RESTConfigFromKubeConfig(kubeconfig)
+	cfg, err := kube.InlineRESTConfig(kubeconfig)
 	if err != nil {
 		return err
 	}

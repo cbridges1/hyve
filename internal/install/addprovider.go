@@ -166,6 +166,11 @@ func leanProviderAdd(ctx context.Context, kc *kube.Client, name, fetchURL string
 			return "", err
 		}
 	} else {
+		// A provider's manifest has CRDs and cluster roles: only someone
+		// who can install those gets it fetched.
+		if err := mayCreate(ctx, kc, "apiextensions.k8s.io", "customresourcedefinitions", ""); err != nil {
+			return "", err
+		}
 		raw, err := fetchManifest(ctx, fetchURL)
 		if err != nil {
 			return "", err
@@ -205,6 +210,9 @@ func fetchManifest(ctx context.Context, url string) ([]byte, error) {
 	if !strings.HasPrefix(url, "https://") && !strings.HasPrefix(url, "http://") {
 		return nil, fmt.Errorf("%q: want an http(s) URL", url)
 	}
+	if publicOnly(ctx) && !strings.HasPrefix(url, "https://") {
+		return nil, fmt.Errorf("%q: want an https URL", url)
+	}
 	url = releaseURL(url)
 	for attempt := 0; ; attempt++ {
 		raw, retry, err := fetchOnce(ctx, url)
@@ -225,7 +233,7 @@ func fetchOnce(ctx context.Context, url string) ([]byte, bool, error) {
 	if err != nil {
 		return nil, false, err
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := fetchClient(ctx).Do(req)
 	if err != nil {
 		return nil, ctx.Err() == nil, err
 	}

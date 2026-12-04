@@ -72,10 +72,23 @@ func TestValidateTrustedCI(t *testing.T) {
 	for name, bad := range map[string]hyvev1alpha1.TrustedCI{
 		"no binding claim": {Name: "web", Issuer: ok.Issuer, Claims: map[string]string{"ref": "refs/heads/main"}},
 		"any repository":   {Name: "web", Issuer: ok.Issuer, Claims: map[string]string{"repository": "*"}},
+		"any repo by sub":  {Name: "web", Issuer: ok.Issuer, Claims: map[string]string{"sub": "repo:*"}},
+		"owner prefix":     {Name: "web", Issuer: ok.Issuer, Claims: map[string]string{"repository": "or*"}},
+		"owner wildcard":   {Name: "web", Issuer: ok.Issuer, Claims: map[string]string{"repository_owner": "org*"}},
 		"http issuer":      {Name: "web", Issuer: "http://ci.example", Claims: ok.Claims},
 		"bad name":         {Name: "Web", Issuer: ok.Issuer, Claims: ok.Claims},
 	} {
 		assert.Error(t, ValidateTrustedCI(bad), name)
+	}
+	for _, claims := range []map[string]string{
+		{"sub": "repo:org/web:ref:refs/heads/main"},
+		{"sub": "repo:org/*"},
+		{"repository": "org/*"},
+		{"repository_owner": "org"},
+		{"sub": "project_path:group/app:ref_type:branch:ref:main"},
+		{"sub": "organization:acme:pipeline:deploy:*"},
+	} {
+		assert.NoError(t, ValidateTrustedCI(hyvev1alpha1.TrustedCI{Name: "web", Issuer: ok.Issuer, Claims: claims}), "%v", claims)
 	}
 }
 

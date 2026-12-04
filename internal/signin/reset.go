@@ -225,7 +225,7 @@ func (s *Server) handleResetRequest(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "InvalidBodyContent", "a username or email address is needed")
 		return
 	}
-	addrKey := "reset:" + clientAddr(r)
+	addrKey := "reset:" + s.clientAddr(r)
 	if s.addrLimit.Blocked(addrKey) {
 		writeError(w, http.StatusTooManyRequests, "TooManyRequests", "too many requests; try again later")
 		return
@@ -255,8 +255,13 @@ func (s *Server) handleResetRequest(w http.ResponseWriter, r *http.Request) {
 		defer cancel()
 		err := s.sendMail(ctx, to, email.TemplatePasswordResetCode, email.PasswordResetCodeData{Username: name, Code: code, Link: link})
 		switch {
-		case errors.Is(err, email.ErrNotConfigured):
+		case errors.Is(err, email.ErrNotConfigured) && name == BootstrapAdmin:
+			// The way back in for whoever runs the host, who can read its
+			// log anyway. Anyone else's code would be readable by everyone
+			// with the log, so they get theirs from an admin instead.
 			log.Printf("signin: password reset requested for %s, but email isn't configured; the code is %s", name, code)
+		case errors.Is(err, email.ErrNotConfigured):
+			log.Printf("signin: password reset requested for %s, but email isn't configured: an admin can set their password instead", name)
 		case err != nil:
 			log.Printf("signin: sending %s's password reset to %s: %v", name, to, err)
 		}
@@ -280,8 +285,9 @@ func (s *Server) handleResetConfirm(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "InvalidBodyContent", "identifier, code and newPassword are needed")
 		return
 	}
-	userKey, addrKey := "user:"+strings.ToLower(req.Identifier), "addr:"+clientAddr(r)
-	if s.userLimit.Blocked(userKey) || s.addrLimit.Blocked(addrKey) {
+	addr := s.clientAddr(r)
+	userKey, addrKey := "user:"+strings.ToLower(req.Identifier), "addr:"+addr
+	if s.userBlocked(userKey, addr) || s.addrLimit.Blocked(addrKey) {
 		writeError(w, http.StatusTooManyRequests, "TooManyRequests", "too many failed attempts; try again later")
 		return
 	}
@@ -299,7 +305,7 @@ func (s *Server) handleResetConfirm(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case errors.Is(err, ErrInvalidResetCode):
-		s.userLimit.Fail(userKey)
+		s.userFailed(userKey, addr)
 		s.addrLimit.Fail(addrKey)
 		writeError(w, http.StatusBadRequest, "InvalidResetCode", "the reset code is wrong or has expired")
 		return
@@ -311,7 +317,7 @@ func (s *Server) handleResetConfirm(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "ServerError", "couldn't reset the password")
 		return
 	}
-	s.userLimit.Succeed(userKey)
+	s.userSucceeded(userKey, addr)
 	s.notify(u.Spec.Email, email.TemplatePasswordChanged, email.PasswordChangedData{Username: u.Name})
 	writeJSON(w, http.StatusOK, map[string]bool{"reset": true})
 }

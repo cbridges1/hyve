@@ -246,7 +246,7 @@ func (s *Server) handleUISession(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "Forbidden", "missing the "+UIHeader+" header")
 		return
 	}
-	addrKey := "addr:" + clientAddr(r)
+	addrKey := "addr:" + s.clientAddr(r)
 	if s.addrLimit.Blocked(addrKey) {
 		writeError(w, http.StatusTooManyRequests, "TooManyRequests", "too many failed sign-ins; try again later")
 		return

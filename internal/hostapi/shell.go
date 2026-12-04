@@ -44,10 +44,11 @@ func (a *API) shellAdmin(ctx context.Context, cluster string) (*rest.Config, err
 	return a.ChildAdmin(ctx, cluster)
 }
 
-// mayShell checks the user may use the cluster: get its Cluster (so it's
+// MayReach checks the user may use the cluster: get its Cluster (so it's
 // one of theirs), or, for the management cluster, list its namespaces.
-// kubectl in the shell is them, so this only decides who gets a pod.
-func (a *API) mayShell(ctx context.Context, ident signin.Identity, cluster string) error {
+// The kubectl shell and the proxy to child clusters ask it first; what
+// the user then does there is still decided by the cluster's own RBAC.
+func (a *API) MayReach(ctx context.Context, ident signin.Identity, cluster string) error {
 	attrs := &authorizationv1.ResourceAttributes{Verb: "list", Resource: "namespaces"}
 	what := "the management cluster"
 	if cluster != signin.LocalClusterID {
@@ -79,7 +80,7 @@ func (a *API) startShell(w http.ResponseWriter, r *http.Request, ident signin.Id
 	if !decode(w, r, &req) {
 		return
 	}
-	if err := a.mayShell(r.Context(), ident, req.Cluster); err != nil {
+	if err := a.MayReach(r.Context(), ident, req.Cluster); err != nil {
 		writeError(w, statusOf(err), err.Error())
 		return
 	}

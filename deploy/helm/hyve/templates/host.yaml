@@ -47,6 +47,14 @@ rules:
   - apiGroups: ["authorization.k8s.io"]
     resources: ["subjectaccessreviews"]
     verbs: ["create"]
+  # A new user from the identity provider never gets a name something still
+  # grants to (internal/signin/oidc.go, nameBound).
+  - apiGroups: ["rbac.authorization.k8s.io"]
+    resources: ["rolebindings", "clusterrolebindings"]
+    verbs: ["list"]
+  - apiGroups: ["hyve.io"]
+    resources: ["clusteraccesses"]
+    verbs: ["list"]
   {{- if .Values.host.shell.image }}
   # The kubectl shell's pod impersonates its one user through a ClusterRole
   # and binding made per shell (internal/shell). Kubernetes only lets the
@@ -211,6 +219,9 @@ spec:
             - --shell-image={{ .Values.host.shell.image }}
             {{- if .Values.ui.enabled }}
             - --ui
+            {{- end }}
+            {{- with .Values.host.trustedProxies }}
+            - --trusted-proxies={{ join "," . }}
             {{- end }}
             {{- if .Values.host.localUser }}
             - --local-user={{ .Values.host.localUser }}
