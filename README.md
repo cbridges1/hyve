@@ -20,7 +20,8 @@ Build Kubernetes clusters, deliver apps, control access. hyve makes clusters fro
 ## Install
 
 ```bash
-go install github.com/cbridges1/hyve@latest
+brew install cbridges1/tap/hyve                   # macOS and Linux
+# or: go install github.com/cbridges1/hyve@latest
 hyve install --host-url https://hyve.example.com --host-tls-cert tls.crt --host-tls-key tls.key
 ```
 
