@@ -340,6 +340,12 @@ func (s *Server) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 		loginError(w, r, st.Redirect, "This account is disabled.")
 		return
 	}
+	var refused *emailRefusal
+	if errors.As(err, &refused) {
+		log.Printf("signin: oidc: %s (%s) not signed in: %s", who.subject, who.email, refused.reason)
+		loginError(w, r, st.Redirect, refused.Error())
+		return
+	}
 	if err != nil {
 		log.Printf("signin: oidc: the User for %s: %v", who.subject, err)
 		loginError(w, r, st.Redirect, "Couldn't sign you in; see the host's log.")
@@ -358,7 +364,11 @@ func (s *Server) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 
 type oidcIdentity struct {
 	subject, username, displayName, email string
-	groups                                []string
+	// emailVerified is false only when the token says email_verified:
+	// false. Many providers leave the claim out for addresses they
+	// manage themselves.
+	emailVerified bool
+	groups        []string
 }
 
 func claimString(claims map[string]any, k string) string {
@@ -391,6 +401,8 @@ func (o *OIDC) identity(subject string, claims map[string]any) (oidcIdentity, er
 		displayName: claimString(claims, "name"),
 		groups:      claimStrings(claims, o.groupsClaim()),
 	}
+	verified, present := claims["email_verified"].(bool)
+	who.emailVerified = !present || verified
 	uc := o.Config.UsernameClaim
 	if uc == "" {
 		uc = "preferred_username"
@@ -400,9 +412,8 @@ func (o *OIDC) identity(subject string, claims map[string]any) (oidcIdentity, er
 		who.username, _, _ = strings.Cut(who.email, "@")
 	}
 	if len(o.Config.AllowedDomains) > 0 {
-		verified, present := claims["email_verified"].(bool)
 		_, domain, _ := strings.Cut(who.email, "@")
-		ok := domain != "" && (!present || verified)
+		ok := domain != "" && who.emailVerified
 		if ok {
 			ok = false
 			for _, d := range o.Config.AllowedDomains {
@@ -452,9 +463,10 @@ func usernameFrom(s string) string {
 	return s
 }
 
-// user finds the User for an identity, or creates it. A name already taken
-// (by a password user, or another subject) gets a number: two people never
-// share a User.
+// user finds the User for an identity, or creates it. The User whose
+// email is the identity's becomes its User (linkByEmail). Otherwise a new
+// one is made, and a name already taken (by a password user, or another
+// subject) gets a number: two people never share a User.
 func (o *OIDC) user(ctx context.Context, who oidcIdentity) (*hyvev1alpha1.User, error) {
 	label := o.subjectLabel(who.subject)
 	var list hyvev1alpha1.UserList
@@ -479,6 +491,9 @@ func (o *OIDC) user(ctx context.Context, who oidcIdentity) (*hyvev1alpha1.User, 
 			}
 			return u, nil
 		}
+	}
+	if u, err := o.linkByEmail(ctx, who, label); u != nil || err != nil {
+		return u, err
 	}
 	base := usernameFrom(who.username)
 	for n := 1; n < 100; n++ {
@@ -511,6 +526,82 @@ func (o *OIDC) user(ctx context.Context, who oidcIdentity) (*hyvev1alpha1.User, 
 		return u, nil
 	}
 	return nil, fmt.Errorf("no free username for %q", base)
+}
+
+// emailRefusal is a sign-in refused because the identity's email belongs
+// to a User it can't become. Error is shown on the sign-in page; reason
+// goes to the host's log.
+type emailRefusal struct{ reason string }
+
+func (e *emailRefusal) Error() string {
+	return "Your email address belongs to a hyve user this sign-in can't be linked to. Ask an admin."
+}
+
+// serviceAnnotation marks a User made for CI and scripts (`hyve user
+// create --service`).
+const serviceAnnotation = "hyve.io/service"
+
+// linkByEmail makes the password User with the identity's email address
+// its User, so a person who had a password signs in through the provider
+// from then on, as the same user: same name, groups and grants. The
+// password is removed, and the sessions it started are ended. It returns
+// nil when no User has the address, so a new one is made.
+//
+// It refuses (emailRefusal) rather than make a second User with the
+// address, which would leave neither able to sign in with it, when the
+// provider says it hasn't verified the address, more than one User has
+// it, or the one that has it is another identity's or a service user.
+func (o *OIDC) linkByEmail(ctx context.Context, who oidcIdentity, label string) (*hyvev1alpha1.User, error) {
+	if who.email == "" {
+		return nil, nil
+	}
+	var list hyvev1alpha1.UserList
+	if err := o.Store.Client.List(ctx, &list); err != nil {
+		return nil, err
+	}
+	var match []*hyvev1alpha1.User
+	for i := range list.Items {
+		if strings.EqualFold(list.Items[i].Spec.Email, who.email) {
+			match = append(match, &list.Items[i])
+		}
+	}
+	switch {
+	case len(match) == 0:
+		return nil, nil
+	case len(match) > 1:
+		return nil, &emailRefusal{fmt.Sprintf("%d users have %s", len(match), who.email)}
+	case !who.emailVerified:
+		return nil, &emailRefusal{fmt.Sprintf("the provider hasn't verified %s, which %s has", who.email, match[0].Name)}
+	case match[0].Spec.Provider != "":
+		return nil, &emailRefusal{fmt.Sprintf("%s has %s and signs in as another identity", match[0].Name, who.email)}
+	case match[0].Annotations[serviceAnnotation] == "true":
+		return nil, &emailRefusal{fmt.Sprintf("%s has %s and is a service user", match[0].Name, who.email)}
+	}
+	u := match[0]
+	if u.Spec.Disabled {
+		return nil, ErrInvalidCredentials
+	}
+	// The password goes first: if linking then fails, the next sign-in
+	// links it again, and the password never outlives the link.
+	if err := o.Store.removePassword(ctx, u.Name); err != nil {
+		return nil, err
+	}
+	patch := client.MergeFrom(u.DeepCopy())
+	if u.Labels == nil {
+		u.Labels = map[string]string{}
+	}
+	u.Labels[labelSubject] = label
+	u.Spec.Provider = ProviderOIDC
+	u.Spec.Subject = who.subject
+	u.Spec.MustChangePassword = false
+	if u.Spec.DisplayName == "" {
+		u.Spec.DisplayName = who.displayName
+	}
+	if err := o.Store.Client.Patch(ctx, u, patch); err != nil {
+		return nil, err
+	}
+	log.Printf("signin: oidc: linked User %s to %s (%s); its password was removed", u.Name, who.subject, who.email)
+	return u, nil
 }
 
 // reservedNames are never given to someone from the provider, even when
@@ -583,14 +674,18 @@ type OIDCMethod struct {
 	StartURL    string `json:"startUrl"`
 }
 
-func (s *Server) handleAuthMethods(w http.ResponseWriter, _ *http.Request) {
-	m := AuthMethods{Passwords: !s.NoPasswords}
+// displayName is what the sign-in page calls the provider.
+func (o *OIDC) displayName() string {
+	if o.Config.DisplayName != "" {
+		return o.Config.DisplayName
+	}
+	return "single sign-on"
+}
+
+func (s *Server) handleAuthMethods(w http.ResponseWriter, r *http.Request) {
+	m := AuthMethods{Passwords: !s.passwordsOff(r.Context())}
 	if s.OIDC != nil {
-		name := s.OIDC.Config.DisplayName
-		if name == "" {
-			name = "single sign-on"
-		}
-		m.OIDC = &OIDCMethod{DisplayName: name, StartURL: "/v1-public/oidc/start"}
+		m.OIDC = &OIDCMethod{DisplayName: s.OIDC.displayName(), StartURL: "/v1-public/oidc/start"}
 	}
 	writeJSON(w, http.StatusOK, m)
 }

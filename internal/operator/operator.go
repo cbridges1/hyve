@@ -174,6 +174,7 @@ func Run(ctx context.Context, cfg *rest.Config, o Options) error {
 		mgr.GetWebhookServer().Register("/mutate-cluster", &webhook.Admission{Handler: &FillCluster{Client: mgr.GetClient(), Now: time.Now}})
 		mgr.GetWebhookServer().Register("/validate-cluster", &webhook.Admission{Handler: &LockedVariables{Client: mgr.GetClient()}})
 		mgr.GetWebhookServer().Register("/creator-cluster", &webhook.Admission{Handler: &RecordCreator{}})
+		mgr.GetWebhookServer().Register("/validate-user", &webhook.Admission{Handler: &UniqueEmail{Reader: mgr.GetAPIReader()}})
 	}
 	if err := mgr.AddHealthzCheck("ping", healthz.Ping); err != nil {
 		return err

@@ -64,6 +64,8 @@ export type Me = {
   // '' a sign-in, 'token' an API token, 'federated' a CI job's session.
   kind?: string
   expiresAt?: string
+  // 'oidc': signs in through single sign-on, so has no password.
+  provider?: string
 }
 
 // An API token, as the host lists it; the token itself is shown once.
@@ -160,6 +162,16 @@ export const emailSettings = {
   get: () => request<EmailSettings>('GET', '/v1/settings/email'),
   update: (u: EmailSettingsUpdate) => request<EmailSettings>('PUT', '/v1/settings/email', u),
   test: (to: string) => request('POST', '/v1/settings/email/test', { to }),
+}
+
+// Whether users may sign in with a password. fixed: the install turned
+// passwords off (auth.passwords=false). singleSignOn: the identity
+// provider's name, empty when there's none (then passwords stay on).
+export type SigninSettings = { passwords: boolean; fixed: boolean; singleSignOn?: string }
+
+export const signinSettings = {
+  get: () => request<SigninSettings>('GET', '/v1/settings/signin'),
+  update: (passwords: boolean) => request<SigninSettings>('PUT', '/v1/settings/signin', { passwords }),
 }
 
 export function errorMessage(e: unknown): string {

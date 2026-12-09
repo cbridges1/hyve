@@ -1,12 +1,82 @@
-// The host's settings: for now its email, the SMTP relay that sends
+// The host's settings: how people sign in (whether passwords are allowed
+// beside single sign-on), and its email, the SMTP relay that sends
 // password resets and account emails (created, password, address or groups
-// changed). Install-wide; reading it takes get, saving it update, on the
-// hyve-email Secret in hyve's namespace.
+// changed). Install-wide; reading each takes get, saving it update, on its
+// Secret in hyve's namespace (hyve-signin, hyve-email).
 import { useEffect, useState } from 'react'
 import { Checkbox, TextField } from '../components/form'
 import { Banner, Card, ErrorBanner, Loading, PageHeader } from '../components/ui'
-import { emailSettings, errorMessage, type EmailSettings, type EmailSettingsUpdate } from '../lib/api'
+import { emailSettings, errorMessage, signinSettings, type EmailSettings, type EmailSettingsUpdate, type SigninSettings } from '../lib/api'
 import { useSession } from '../lib/session'
+
+// Password sign-in on or off. Off takes single sign-on, and someone signed
+// in through it (the host checks), so nobody is locked out.
+function SignIn() {
+  const me = useSession().user
+  const [settings, setSettings] = useState<SigninSettings | null>(null)
+  const [error, setError] = useState<unknown>(null)
+  const [saving, setSaving] = useState(false)
+
+  useEffect(() => {
+    signinSettings.get().then(setSettings, setError)
+  }, [])
+
+  async function setPasswords(passwords: boolean) {
+    setSaving(true)
+    setError(null)
+    try {
+      setSettings(await signinSettings.update(passwords))
+    } catch (e) {
+      setError(e)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  if (!settings) return error ? <ErrorBanner error={error} /> : null
+  const sso = settings.singleSignOn
+  const viaSSO = me?.provider === 'oidc'
+  return (
+    <Card title="Sign-in">
+      {!sso ? (
+        <p className="text-muted my-0 text-sm">
+          Users sign in with a password. To sign in through an identity provider instead, set <code>auth.oidc</code> in the install's values.
+        </p>
+      ) : (
+        <>
+          <p className="text-muted mt-0 mb-4 text-sm">
+            Users sign in through {sso}
+            {settings.passwords ? ', or with a password.' : ' only.'} A password user whose email address signs in through {sso} becomes that
+            account, and their password is removed.
+          </p>
+          <Checkbox
+            checked={!settings.passwords}
+            disabled={saving || settings.fixed || (settings.passwords && !viaSSO)}
+            onChange={(v) => setPasswords(!v)}
+            label={
+              <>
+                Single sign-on only <span className="text-muted text-xs">— turn password sign-in, invitations and password resets off</span>
+              </>
+            }
+          />
+          {settings.fixed ? (
+            <p className="hint mt-2 mb-0">
+              Turned off by the install (<code>auth.passwords: false</code>); change it there.
+            </p>
+          ) : (
+            settings.passwords &&
+            !viaSSO && <p className="hint mt-2 mb-0">Sign in through {sso} to turn this on, so you know it works before passwords stop.</p>
+          )}
+          {error ? (
+            <div className="mt-3">
+              <ErrorBanner error={error} />
+            </div>
+          ) : null}
+        </>
+      )}
+    </Card>
+  )
+}
 
 type Form = { host: string; port: string; username: string; password: string; useTLS: boolean; skipVerify: boolean; fromAddress: string; fromName: string }
 
@@ -95,6 +165,7 @@ export default function Settings() {
   return (
     <div className="max-w-3xl space-y-4">
       <PageHeader title="Settings" />
+      <SignIn />
       {loadError ? (
         <ErrorBanner error={loadError} />
       ) : !form ? (

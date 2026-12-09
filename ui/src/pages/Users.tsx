@@ -15,7 +15,8 @@ import { Sessions } from '../components/Sessions'
 import { Checkbox, RadioGroup, TextField } from '../components/form'
 import { Icon } from '../components/Icon'
 import { Modal } from '../components/Modal'
-import { Banner, ErrorBanner, Loading, Pill, ConfirmButton, EmptyState } from '../components/ui'
+import { RowMenu } from '../components/RowMenu'
+import { Banner, ErrorBanner, Loading, Pill, EmptyState } from '../components/ui'
 import { TrustedCI } from '../components/TrustedCI'
 import { ViewDialog } from '../components/ViewDialog'
 import { describeGrant, envGrantsOf, grantAccess, grantsFor, loadAccess, revokeGrant, ROLES, type Grant } from '../lib/access'
@@ -182,6 +183,12 @@ function AccessSummary({ user, grants }: { user: Obj; grants: Grant[] }) {
   )
 }
 
+// The other user with this email address (any case), if one has it: an
+// address names one user (sign-in, resets, single sign-on). The controller
+// refuses a second one too; this says so before saving.
+const emailOwner = (users: Obj[] | undefined, email: string, self?: string) =>
+  email.trim() ? users?.find((u) => u.metadata.name !== self && (u.spec?.email || '').toLowerCase() === email.trim().toLowerCase()) : undefined
+
 function lastLogin(u: Obj) {
   return u.status?.lastLogin ? `last signed in ${new Date(u.status.lastLogin).toLocaleString()}` : 'never signed in'
 }
@@ -208,6 +215,7 @@ export default function Users() {
   const [formError, setFormError] = useState('')
   const [busy, setBusy] = useState(false)
   const [viewing, setViewing] = useState<Obj | null>(null)
+  const [deleting, setDeleting] = useState<Obj | null>(null)
   const [notice, setNotice] = useState('')
   const [editing, setEditing] = useState<Obj | null>(null)
   const [editForm, setEditForm] = useState<EditForm>({ email: '', groups: '', access: [] })
@@ -257,6 +265,11 @@ export default function Users() {
     }
     if (!(service && !f.email.trim()) && !EMAIL_RE.test(f.email.trim())) {
       setFormError(f.email.trim() ? "That email address doesn't look right" : 'An email address is required')
+      return
+    }
+    const owner = emailOwner(users, f.email)
+    if (owner) {
+      setFormError(`${f.email.trim()} is already ${owner.metadata.name}'s email address`)
       return
     }
     if (service) {
@@ -337,6 +350,11 @@ export default function Users() {
       return
     }
     const name = editing.metadata.name
+    const owner = emailOwner(users, editForm.email, name)
+    if (owner && editForm.email.trim().toLowerCase() !== (editing.spec?.email || '').toLowerCase()) {
+      setFormError(`${editForm.email.trim()} is already ${owner.metadata.name}'s email address`)
+      return
+    }
     // Fresh, so a sign-in's changes in the meantime aren't undone.
     const ok = await act(async () => {
       const fresh = await kube.find(TYPES.USER, undefined, name)
@@ -397,13 +415,18 @@ export default function Users() {
       ) : (
         <div className="card-list">
           {!users?.length && <EmptyState>No users yet.</EmptyState>}
-            {users?.map((u) => (
-              // The buttons go under the user until there's room beside.
-              <div key={u.metadata.name} className="flex flex-col gap-2 xl:flex-row xl:items-center xl:justify-between xl:gap-3">
+          {users?.map((u) => {
+            const name = u.metadata.name
+            const self = name === me
+            const sso = u.spec?.provider === 'oidc'
+            const service = isService(u)
+            return (
+              // Edit beside the user; everything else is under More.
+              <div key={name} className="flex items-start justify-between gap-3">
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-medium text-neutral-900 dark:text-neutral-100">{u.metadata.name}</span>
-                    {u.metadata.name === me && <span className="text-xs text-neutral-400">(you)</span>}
+                    <span className="font-medium text-neutral-900 dark:text-neutral-100">{name}</span>
+                    {self && <span className="text-xs text-neutral-400">(you)</span>}
                     {(u.spec?.groups || []).map((g: string) => (
                       <span
                         key={g}
@@ -412,7 +435,8 @@ export default function Users() {
                         {g}
                       </span>
                     ))}
-                    {isService(u) && <Pill tone="info" label="Service" title="Signs in with API tokens or as trusted CI; no password" />}
+                    {sso && <Pill tone="info" label="SSO" title="Signs in through single sign-on; no password" />}
+                    {service && <Pill tone="info" label="Service" title="Signs in with API tokens or as trusted CI; no password" />}
                     {u.spec?.trustedCI?.length > 0 && <Pill tone="idle" label={`CI: ${u.spec.trustedCI.length}`} title="CI systems' jobs that sign in as this user" />}
                     {u.spec?.disabled && <Pill tone="bad" label="Disabled" />}
                     {u.spec?.mustChangePassword && <Pill tone="busy" label="Must change password" />}
@@ -424,58 +448,43 @@ export default function Users() {
                   </div>
                   {data?.readable && <AccessSummary user={u} grants={grants} />}
                 </div>
-                <div className="-ml-2.5 flex flex-wrap items-center gap-1 xl:ml-0 xl:shrink-0 xl:justify-end">
-                  <button type="button" className="btn btn-tertiary btn-sm" onClick={() => setViewing(u)}>
-                    View
-                  </button>
+                <div className="flex shrink-0 items-center gap-1">
                   <button type="button" className="btn btn-tertiary btn-sm" onClick={() => startEdit(u)}>
                     Edit
                   </button>
-                  <button type="button" className="btn btn-tertiary btn-sm" title="API tokens for scripts and CI" onClick={() => setTokensFor(u.metadata.name)}>
-                    Tokens
-                  </button>
-                  {!isService(u) && (
-                    <button type="button" className="btn btn-tertiary btn-sm" title="Where they're signed in; sign them out" onClick={() => setSessionsFor(u.metadata.name)}>
-                      Sessions
-                    </button>
-                  )}
-                  <button type="button" className="btn btn-tertiary btn-sm" title="Let CI jobs sign in with their own ID token" onClick={() => setTrustFor(u)}>
-                    CI sign-in
-                  </button>
-                  {u.metadata.name !== me && !isService(u) && !u.status?.lastLogin && u.spec?.email && !u.spec?.provider && !u.spec?.disabled && (
-                    <button
-                      type="button"
-                      className="btn btn-tertiary btn-sm"
-                      disabled={busy}
-                      title="Email them a new link to set their password (7 days)"
-                      onClick={() => reinvite(u)}
-                    >
-                      Resend invite
-                    </button>
-                  )}
-                  {u.metadata.name !== me && (
-                    <>
-                      <button
-                        type="button"
-                        className="btn btn-tertiary btn-sm"
-                        hidden={isService(u)}
-                        onClick={() => {
-                          setPasswordFor(u.metadata.name)
+                  <RowMenu
+                    label={`More actions for ${name}`}
+                    items={[
+                      { label: 'View YAML', onSelect: () => setViewing(u) },
+                      'divider',
+                      {
+                        label: 'Set password…',
+                        hidden: self || service || sso,
+                        onSelect: () => {
+                          setPasswordFor(name)
                           setNewPassword('')
                           setFormError('')
-                        }}
-                      >
-                        Set password
-                      </button>
-                      <button type="button" className="btn btn-tertiary btn-sm" disabled={busy} onClick={() => setDisabled(u, !u.spec?.disabled)}>
-                        {u.spec?.disabled ? 'Enable' : 'Disable'}
-                      </button>
-                      <ConfirmButton label="Delete" confirm={`Delete ${u.metadata.name}?`} onConfirm={() => act(() => remove(TYPES.USER, u))} />
-                    </>
-                  )}
+                        },
+                      },
+                      {
+                        label: 'Resend invite',
+                        title: 'Email them a new link to set their password (7 days)',
+                        hidden: self || service || sso || !!u.status?.lastLogin || !u.spec?.email || u.spec?.disabled,
+                        disabled: busy,
+                        onSelect: () => reinvite(u),
+                      },
+                      { label: 'Sessions…', title: "Where they're signed in; sign them out", hidden: service, onSelect: () => setSessionsFor(name) },
+                      { label: 'API tokens…', title: 'API tokens for scripts and CI', onSelect: () => setTokensFor(name) },
+                      { label: 'CI sign-in…', title: 'Let CI jobs sign in with their own ID token', onSelect: () => setTrustFor(u) },
+                      'divider',
+                      { label: u.spec?.disabled ? 'Enable' : 'Disable', hidden: self, disabled: busy, onSelect: () => setDisabled(u, !u.spec?.disabled) },
+                      { label: 'Delete…', danger: true, hidden: self, onSelect: () => setDeleting(u) },
+                    ]}
+                  />
                 </div>
               </div>
-            ))}
+            )
+          })}
         </div>
       )}
 
@@ -632,6 +641,30 @@ export default function Users() {
         </Modal>
       )}
 
+      {deleting && (
+        <Modal title={`Delete ${deleting.metadata.name}?`} onClose={() => setDeleting(null)}>
+          <p className="mt-0 mb-4 text-sm text-neutral-600 dark:text-neutral-400">
+            They're signed out everywhere and their API tokens stop working. Access granted to <code>hyve:{deleting.metadata.name}</code> stays until
+            it's revoked on Access, and nobody new from single sign-on is given the name while it does.
+          </p>
+          <div className="flex justify-end gap-2">
+            <button type="button" className="btn btn-tertiary" onClick={() => setDeleting(null)}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="btn btn-danger"
+              disabled={busy}
+              onClick={async () => {
+                const u = deleting
+                if (await act(() => remove(TYPES.USER, u))) setDeleting(null)
+              }}
+            >
+              Delete
+            </button>
+          </div>
+        </Modal>
+      )}
       {sessionsFor && <Sessions user={sessionsFor} own={sessionsFor === me} onClose={() => setSessionsFor('')} />}
       {tokensFor && <ApiTokens user={tokensFor} own={tokensFor === me} onClose={() => setTokensFor('')} />}
       {trustFor && (

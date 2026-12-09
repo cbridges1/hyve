@@ -216,7 +216,7 @@ func (s *Server) resetLink(username, code string, invite bool) string {
 // tell anyone which users exist or have an address. Without SMTP the code
 // goes to the host's log, so a fresh install's admin can still get in.
 func (s *Server) handleResetRequest(w http.ResponseWriter, r *http.Request) {
-	if s.NoPasswords {
+	if s.passwordsOff(r.Context()) {
 		writeError(w, http.StatusForbidden, "PasswordsDisabled", "password sign-in is turned off on this host; use single sign-on")
 		return
 	}
@@ -272,7 +272,7 @@ func (s *Server) handleResetRequest(w http.ResponseWriter, r *http.Request) {
 // handleResetConfirm sets a new password with a reset code. Wrong codes
 // count against the same limits as wrong passwords.
 func (s *Server) handleResetConfirm(w http.ResponseWriter, r *http.Request) {
-	if s.NoPasswords {
+	if s.passwordsOff(r.Context()) {
 		writeError(w, http.StatusForbidden, "PasswordsDisabled", "password sign-in is turned off on this host; use single sign-on")
 		return
 	}

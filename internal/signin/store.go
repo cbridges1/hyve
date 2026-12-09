@@ -542,6 +542,17 @@ func (s *Store) Logout(ctx context.Context, token string) error {
 	return client.IgnoreNotFound(s.Client.Delete(ctx, sec))
 }
 
+// removePassword deletes username's password and ends the sessions it
+// started (API tokens stay), for a User that signs in through the identity
+// provider from now on.
+func (s *Store) removePassword(ctx context.Context, username string) error {
+	sec := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: s.Namespace, Name: passwordSecretName(username)}}
+	if err := client.IgnoreNotFound(s.Client.Delete(ctx, sec)); err != nil {
+		return err
+	}
+	return s.RevokeSessions(ctx, username, "")
+}
+
 // RevokeSessions deletes every session of username except keepID. API
 // tokens stay: they're revoked one by one (RevokeToken), or stop working
 // when the user is disabled.

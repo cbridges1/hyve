@@ -37,6 +37,10 @@ rules:
   - apiGroups: ["hyve.io"]
     resources: ["clusteraccesses"]
     verbs: ["create"]
+  # The User webhook checks that no other User has a new email address.
+  - apiGroups: ["hyve.io"]
+    resources: ["users"]
+    verbs: ["list"]
   # Imported clusters' infrastructure and control plane.
   - apiGroups: ["hyve.io"]
     resources: ["importedclusters", "importedcontrolplanes"]

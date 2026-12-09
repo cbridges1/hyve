@@ -28,7 +28,7 @@ func (s *Server) handleInvite(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if s.NoPasswords {
+	if s.passwordsOff(r.Context()) {
 		writeError(w, http.StatusForbidden, "PasswordsDisabled", "password sign-in is turned off on this host; users sign in through single sign-on")
 		return
 	}

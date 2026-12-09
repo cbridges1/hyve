@@ -126,6 +126,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/settings/email", s.handleGetEmailSettings)
 	mux.HandleFunc("PUT /v1/settings/email", s.handleUpdateEmailSettings)
 	mux.HandleFunc("POST /v1/settings/email/test", s.handleTestEmail)
+	mux.HandleFunc("GET /v1/settings/signin", s.handleGetSigninSettings)
+	mux.HandleFunc("PUT /v1/settings/signin", s.handleUpdateSigninSettings)
 	if s.Proxy != nil {
 		mux.Handle("/k8s/clusters/local/", s.Proxy)
 		mux.Handle("/k8s/clusters/local", s.Proxy)
@@ -239,7 +241,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "InvalidFormat", "unsupported auth provider "+req.Type)
 		return
 	}
-	if s.NoPasswords {
+	if s.passwordsOff(r.Context()) {
 		writeError(w, http.StatusForbidden, "PasswordsDisabled", "password sign-in is turned off on this host; use single sign-on")
 		return
 	}
@@ -387,6 +389,12 @@ func (s *Server) handleSetPassword(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusForbidden, "Forbidden", "you can't change this user's password")
 			return
 		}
+	}
+	// A user from the identity provider has no password, and giving it one
+	// would let it sign in around the provider.
+	if u, err := s.Store.getUser(r.Context(), name); err == nil && u.Spec.Provider != "" {
+		writeError(w, http.StatusConflict, "SingleSignOn", name+" signs in through single sign-on and has no password")
+		return
 	}
 
 	if err := s.Store.SetPassword(r.Context(), name, req.NewPassword); err != nil {

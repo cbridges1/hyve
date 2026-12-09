@@ -88,4 +88,22 @@ webhooks:
         apiVersions: ["v1beta2"]
         resources: ["clusters"]
         operations: ["CREATE", "UPDATE"]
+  # Keeps each User's email address its own (internal/operator/useremail.go).
+  # Fails open: while the controller is down, Users can still be changed and
+  # people from single sign-on still get theirs, unchecked.
+  - name: emails.users.hyve.io
+    admissionReviewVersions: ["v1"]
+    sideEffects: None
+    failurePolicy: Ignore
+    timeoutSeconds: 5
+    clientConfig:
+      service:
+        name: hyve-controller
+        namespace: {{ .Values.namespace }}
+        path: /validate-user
+    rules:
+      - apiGroups: ["hyve.io"]
+        apiVersions: ["v1alpha1"]
+        resources: ["users"]
+        operations: ["CREATE", "UPDATE"]
 {{- end }}

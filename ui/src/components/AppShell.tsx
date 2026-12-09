@@ -190,8 +190,9 @@ function UserMenu({ onError }: { onError: (e: string) => void }) {
             </div>
             <div className="mt-3">
               {/* Local mode signs the browser in by itself; its admin's
-                  password is the CLI's to keep. */}
-              {!user.autoSignIn && (
+                  password is the CLI's to keep. A single sign-on user has
+                  none. */}
+              {!user.autoSignIn && user.provider !== 'oidc' && (
                 <button
                   type="button"
                   className={item}

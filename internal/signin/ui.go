@@ -107,6 +107,9 @@ type MeResponse struct {
 	// "federated" (a CI job's).
 	Kind      string `json:"kind,omitempty"`
 	ExpiresAt string `json:"expiresAt,omitempty"`
+	// Provider is "oidc" for a user who signs in through single sign-on,
+	// and so has no password to change.
+	Provider string `json:"provider,omitempty"`
 }
 
 func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
@@ -121,6 +124,9 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 	me := MeResponse{Username: ident.Username, Groups: groups, Version: s.Version, AutoSignIn: s.LocalUser != "", Kind: ident.Kind}
 	if !ident.ExpiresAt.IsZero() {
 		me.ExpiresAt = ident.ExpiresAt.Format(time.RFC3339)
+	}
+	if u, err := s.Store.getUser(r.Context(), ident.Username); err == nil {
+		me.Provider = u.Spec.Provider
 	}
 	writeJSON(w, http.StatusOK, me)
 }
