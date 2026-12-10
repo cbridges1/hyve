@@ -31,7 +31,7 @@ func (s *Server) passwordsOff(ctx context.Context) bool {
 	if s.NoPasswords {
 		return true
 	}
-	if s.OIDC == nil {
+	if s.oidc(ctx) == nil {
 		return false
 	}
 	off, err := s.Store.passwordsTurnedOff(ctx)
@@ -86,8 +86,8 @@ type SigninSettings struct {
 
 func (s *Server) signinSettings(ctx context.Context) SigninSettings {
 	v := SigninSettings{Passwords: !s.passwordsOff(ctx), Fixed: s.NoPasswords}
-	if s.OIDC != nil {
-		v.SingleSignOn = s.OIDC.displayName()
+	if o := s.oidc(ctx); o != nil {
+		v.SingleSignOn = o.displayName()
 	}
 	return v
 }
@@ -147,14 +147,15 @@ func (s *Server) handleUpdateSigninSettings(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	if !*req.Passwords {
-		if s.OIDC == nil {
+		o := s.oidc(ctx)
+		if o == nil {
 			writeError(w, http.StatusConflict, "NoSingleSignOn", "single sign-on isn't configured: with passwords off, nobody could sign in")
 			return
 		}
 		u, err := s.Store.getUser(ctx, ident.Username)
 		if err != nil || u.Spec.Provider != ProviderOIDC || ident.Kind != KindSession {
 			writeError(w, http.StatusConflict, "NotSingleSignOn",
-				"sign in through "+s.OIDC.displayName()+" before turning passwords off, so you know it works")
+				"sign in through "+o.displayName()+" before turning passwords off, so you know it works")
 			return
 		}
 	}

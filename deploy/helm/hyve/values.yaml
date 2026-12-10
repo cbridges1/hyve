@@ -42,6 +42,8 @@ auth:
   # Single sign-in through an OpenID Connect provider (Google, Keycloak,
   # Authentik, Okta, Entra ID, or GitHub through Dex). Set issuer to turn it
   # on; the provider's redirect URI is <host.agentURL>/v1-public/oidc/callback.
+  # Left empty, an admin can set one up on the UI's Settings page instead;
+  # set here, it wins and the page only shows it.
   oidc:
     issuer: ""
     clientID: ""

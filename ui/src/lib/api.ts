@@ -174,6 +174,34 @@ export const signinSettings = {
   update: (passwords: boolean) => request<SigninSettings>('PUT', '/v1/settings/signin', { passwords }),
 }
 
+// The identity provider users sign in through. The client secret never
+// comes back; clientSecretSet says whether there is one. fixed: the install
+// configures it (auth.oidc), so it can't be changed here. redirectURL: what
+// to register with the provider, empty when the host doesn't know its own
+// address (and then it can't be turned on).
+export type SSOSettings = {
+  enabled: boolean
+  issuer: string
+  clientID: string
+  clientSecretSet: boolean
+  displayName: string
+  scopes: string[]
+  groupsClaim: string
+  usernameClaim: string
+  allowedDomains: string[]
+  allowedGroups: string[]
+  fixed: boolean
+  redirectURL: string
+}
+
+// Whole, except that a clientSecret left out keeps the saved one.
+export type SSOSettingsUpdate = Omit<SSOSettings, 'clientSecretSet' | 'fixed' | 'redirectURL'> & { clientSecret?: string }
+
+export const ssoSettings = {
+  get: () => request<SSOSettings>('GET', '/v1/settings/sso'),
+  update: (u: SSOSettingsUpdate) => request<SSOSettings>('PUT', '/v1/settings/sso', u),
+}
+
 export function errorMessage(e: unknown): string {
   return e instanceof Error ? e.message : String(e)
 }

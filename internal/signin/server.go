@@ -38,7 +38,9 @@ type Server struct {
 	// LocalUser, if set, is who a browser on this machine is signed in as
 	// without a password (local mode; see handleLocalSession).
 	LocalUser string
-	// OIDC, if set, signs users in through an identity provider.
+	// OIDC, if set, signs users in through the identity provider the
+	// install configures (the chart's auth.oidc). Without it there may be
+	// one from the Settings page; see oidc.
 	OIDC *OIDC
 	// NoPasswords turns password sign-in off (the chart's
 	// auth.passwords=false), leaving only the identity provider.
@@ -59,6 +61,7 @@ type Server struct {
 	addrLimit *limiter
 	nsCache   namespacesCache
 	ci        ciVerifier
+	sso       ssoCache
 }
 
 // NewServer returns a Server with limits on failed sign-ins, each over 15
@@ -100,10 +103,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /v1-public/hyve", s.handleInfo)
 	mux.HandleFunc("GET /v1-public/authproviders", s.handleProviders)
 	mux.HandleFunc("GET /v1-public/auth-methods", s.handleAuthMethods)
-	if s.OIDC != nil {
-		mux.HandleFunc("GET /v1-public/oidc/start", s.handleOIDCStart)
-		mux.HandleFunc("GET /v1-public/oidc/callback", s.handleOIDCCallback)
-	}
+	mux.HandleFunc("GET /v1-public/oidc/start", s.handleOIDCStart)
+	mux.HandleFunc("GET /v1-public/oidc/callback", s.handleOIDCCallback)
 	mux.HandleFunc("POST /v1/cli-sessions", s.handleCLISession)
 	mux.HandleFunc("POST /v1-public/login", s.handleLogin)
 	mux.HandleFunc("POST /v1/logout", s.handleLogout)
@@ -128,6 +129,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/settings/email/test", s.handleTestEmail)
 	mux.HandleFunc("GET /v1/settings/signin", s.handleGetSigninSettings)
 	mux.HandleFunc("PUT /v1/settings/signin", s.handleUpdateSigninSettings)
+	mux.HandleFunc("GET /v1/settings/sso", s.handleGetSSOSettings)
+	mux.HandleFunc("PUT /v1/settings/sso", s.handleUpdateSSOSettings)
 	if s.Proxy != nil {
 		mux.Handle("/k8s/clusters/local/", s.Proxy)
 		mux.Handle("/k8s/clusters/local", s.Proxy)

@@ -42,7 +42,8 @@ import (
 	hyvev1alpha1 "github.com/cbridges1/hyve/internal/apis/hyve/v1alpha1"
 )
 
-// OIDCConfig configures single sign-in (the chart's auth.oidc).
+// OIDCConfig configures single sign-in (the chart's auth.oidc, or the
+// Settings page: ssosettings.go).
 type OIDCConfig struct {
 	Issuer       string
 	ClientID     string
@@ -233,7 +234,11 @@ func safeRedirect(r string) string {
 }
 
 func (s *Server) handleOIDCStart(w http.ResponseWriter, r *http.Request) {
-	o := s.OIDC
+	o := s.oidc(r.Context())
+	if o == nil {
+		loginError(w, r, "", "Single sign-on isn't turned on.")
+		return
+	}
 	p, key, err := o.init(r.Context())
 	if err != nil {
 		log.Printf("signin: oidc: %v", err)
@@ -271,7 +276,11 @@ func loginError(w http.ResponseWriter, r *http.Request, redirect, msg string) {
 }
 
 func (s *Server) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
-	o := s.OIDC
+	o := s.oidc(r.Context())
+	if o == nil {
+		loginError(w, r, "", "Single sign-on isn't turned on.")
+		return
+	}
 	ctx := r.Context()
 	p, key, err := o.init(ctx)
 	if err != nil {
@@ -684,8 +693,8 @@ func (o *OIDC) displayName() string {
 
 func (s *Server) handleAuthMethods(w http.ResponseWriter, r *http.Request) {
 	m := AuthMethods{Passwords: !s.passwordsOff(r.Context())}
-	if s.OIDC != nil {
-		m.OIDC = &OIDCMethod{DisplayName: s.OIDC.displayName(), StartURL: "/v1-public/oidc/start"}
+	if o := s.oidc(r.Context()); o != nil {
+		m.OIDC = &OIDCMethod{DisplayName: o.displayName(), StartURL: "/v1-public/oidc/start"}
 	}
 	writeJSON(w, http.StatusOK, m)
 }
