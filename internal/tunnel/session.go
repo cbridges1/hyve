@@ -19,8 +19,10 @@ var SessionCheckInterval = 15 * time.Second
 // when the request is over.
 func WhileSignedIn(r *http.Request, valid func(context.Context) bool) (_ *http.Request, stop func()) {
 	ctx, cancel := context.WithCancel(r.Context())
+	// Read here, not in the goroutine, which can outlive the request.
+	interval := SessionCheckInterval
 	go func() {
-		t := time.NewTicker(SessionCheckInterval)
+		t := time.NewTicker(interval)
 		defer t.Stop()
 		for {
 			select {
