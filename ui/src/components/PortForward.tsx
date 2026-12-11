@@ -6,6 +6,7 @@ import { clusterBase } from '../lib/explorer'
 import { useLoad } from '../lib/hooks'
 import type { Obj } from '../lib/kube'
 import { authCommand, forwardsOf, loginCommand } from '../lib/portforward'
+import { Icon } from './Icon'
 import { Modal } from './Modal'
 import { ErrorBanner, Loading } from './ui'
 
@@ -99,5 +100,23 @@ export function PortForwardDialog({
       <ErrorBanner error={error} />
       {loading ? <Loading /> : <PortForwardSteps clusterId={clusterId} services={data || []} />}
     </Modal>
+  )
+}
+
+// A button that shows a Service's commands in a dialog.
+export function PortForwardButton({ clusterId, service }: { clusterId: string; service: Obj }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <button type="button" className="btn btn-secondary btn-sm inline-flex items-center gap-1.5" onClick={() => setOpen(true)}>
+        <Icon name="terminal" size={14} />
+        Port-forward
+      </button>
+      {open && (
+        <Modal title={`Port-forward ${service.metadata.name}`} onClose={() => setOpen(false)} wide>
+          <PortForwardSteps clusterId={clusterId} services={[service]} />
+        </Modal>
+      )}
+    </>
   )
 }

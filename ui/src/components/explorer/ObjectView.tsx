@@ -11,7 +11,7 @@ import { clusterSecretApi } from '../../lib/secrets'
 import { CodeEditor } from '../CodeEditor'
 import { FleetManaged } from '../FleetManaged'
 import { Icon } from '../Icon'
-import { PortForwardSteps } from '../PortForward'
+import { PortForwardButton } from '../PortForward'
 import { SecretEdit } from '../SecretEdit'
 import { Card, ConfirmButton, ErrorBanner, Loading, Pill } from '../ui'
 import { PodLogs } from './PodLogs'
@@ -251,12 +251,17 @@ export function ObjectView({
               <span title={md.creationTimestamp}>created {age(md.creationTimestamp)} ago</span>
             </div>
           </div>
-          {canDelete && (
-            <ConfirmButton
-              label="Delete"
-              confirm={`Delete ${name}?`}
-              onConfirm={() => deleteObject(clusterId, schema, namespace, name).then(onBack, (e) => setError(errorMessage(e)))}
-            />
+          {(isService || canDelete) && (
+            <div className="flex items-center gap-2">
+              {isService && <PortForwardButton clusterId={clusterId} service={obj} />}
+              {canDelete && (
+                <ConfirmButton
+                  label="Delete"
+                  confirm={`Delete ${name}?`}
+                  onConfirm={() => deleteObject(clusterId, schema, namespace, name).then(onBack, (e) => setError(errorMessage(e)))}
+                />
+              )}
+            </div>
           )}
         </div>
 
@@ -328,11 +333,6 @@ export function ObjectView({
       {view === 'yaml' && isSecret && !editing && (
         <Card title="Keys">
           <SecretKeys secret={obj} />
-        </Card>
-      )}
-      {view === 'yaml' && isService && !editing && (
-        <Card title="Port-forward">
-          <PortForwardSteps clusterId={clusterId} services={[obj]} />
         </Card>
       )}
       {view === 'yaml' && !expanded && <Card>{yamlBody()}</Card>}
