@@ -11,6 +11,7 @@ import { clusterSecretApi } from '../../lib/secrets'
 import { CodeEditor } from '../CodeEditor'
 import { FleetManaged } from '../FleetManaged'
 import { Icon } from '../Icon'
+import { PortForwardSteps } from '../PortForward'
 import { SecretEdit } from '../SecretEdit'
 import { Card, ConfirmButton, ErrorBanner, Loading, Pill } from '../ui'
 import { PodLogs } from './PodLogs'
@@ -108,6 +109,7 @@ export function ObjectView({
 
   const isPod = schema.id === 'pod'
   const isSecret = schema.id === 'secret'
+  const isService = schema.id === 'service'
   const containers: string[] = isPod ? [...(obj.spec?.initContainers || []), ...(obj.spec?.containers || [])].map((c: any) => c.name) : []
   const tabs = [
     { id: 'yaml', label: 'YAML', icon: 'edit' },
@@ -326,6 +328,11 @@ export function ObjectView({
       {view === 'yaml' && isSecret && !editing && (
         <Card title="Keys">
           <SecretKeys secret={obj} />
+        </Card>
+      )}
+      {view === 'yaml' && isService && !editing && (
+        <Card title="Port-forward">
+          <PortForwardSteps clusterId={clusterId} services={[obj]} />
         </Card>
       )}
       {view === 'yaml' && !expanded && <Card>{yamlBody()}</Card>}
