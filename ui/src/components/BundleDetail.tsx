@@ -1,9 +1,10 @@
 // One bundle from a git repo, opened: why it fails (the kinds the cluster
 // doesn't serve, Fleet's message), then each object it deployed with its
-// state, from its BundleDeployments (one per target cluster; a cluster's
+// state, from its BundleDeployments (lib/apps.ts) (one per target cluster; a cluster's
 // page passes just its own). Read-only: git owns the bundle. An object on
 // the host opens as YAML; on an environment's cluster, in its explorer.
 import { Link, useLocation } from 'react-router-dom'
+import { clusterOf, resourcesOf, type Res } from '../lib/apps'
 import type { Tone } from '../lib/format'
 import { typeForKind, type Obj } from '../lib/kube'
 import { bundleMessage, fleetTone, LOCAL_FLEET_CLUSTER } from '../lib/repos'
@@ -11,47 +12,6 @@ import { FLEET } from '../lib/resources'
 import { backFrom, paths } from '../lib/routes'
 import { CodeBlock, Pill } from './ui'
 import { Table } from './Table'
-
-type Res = { apiVersion: string; kind: string; namespace?: string; name: string; state: string; message: string; clusters: string[] }
-
-// The Fleet cluster ("namespace/name") a BundleDeployment is for.
-const bdCluster = (bd: Obj) => {
-  const l = bd.metadata.labels || {}
-  return l['fleet.cattle.io/cluster'] ? `${l['fleet.cattle.io/cluster-namespace'] || bd.metadata.namespace}/${l['fleet.cattle.io/cluster']}` : bd.metadata.namespace || ''
-}
-
-// What Fleet applied, with what isn't ready or was changed.
-function resourcesOf(bds: Obj[]): Res[] {
-  const out = new Map<string, Res>()
-  const key = (r: any) => `${r.apiVersion}/${r.kind}/${r.namespace || ''}/${r.name}`
-  for (const bd of bds) {
-    const cluster = bdCluster(bd)
-    for (const r of bd.status?.resources || []) {
-      const k = key(r)
-      const e: Res = out.get(k) || { apiVersion: r.apiVersion, kind: r.kind, namespace: r.namespace, name: r.name, state: 'Ready', message: '', clusters: [] }
-      e.clusters.push(cluster)
-      out.set(k, e)
-    }
-    for (const r of bd.status?.nonReadyStatus || []) {
-      const e = out.get(key(r))
-      if (!e) continue
-      e.state = r.summary?.state || 'NotReady'
-      e.message = (r.summary?.message || []).join('; ')
-    }
-    for (const r of bd.status?.modifiedStatus || []) {
-      const k = key(r)
-      const e = out.get(k) || { apiVersion: r.apiVersion, kind: r.kind, namespace: r.namespace, name: r.name, state: '', message: '', clusters: [cluster] }
-      e.state = r.missing ? 'Missing' : r.delete ? 'Extra' : 'Modified'
-      e.message = r.patch || ''
-      out.set(k, e)
-    }
-  }
-  // What isn't ready first: that's what the bundle is opened for.
-  const rank = (r: Res) => (r.state === 'Ready' ? 1 : 0)
-  return [...out.values()].sort(
-    (a, b) => rank(a) - rank(b) || a.kind.localeCompare(b.kind) || (a.namespace || '').localeCompare(b.namespace || '') || a.name.localeCompare(b.name),
-  )
-}
 
 function resTone(state: string): Tone {
   if (state === 'Ready') return 'good'
@@ -107,7 +67,7 @@ export function BundleDetail({ bundle, bds, backLabel }: { bundle: Obj; bds: Obj
       {bds.length > 1 && (
         <div className="flex flex-wrap gap-2 text-sm">
           {bds.map((bd) => (
-            <Pill key={bd.metadata.uid} tone={fleetTone(bd.status?.display?.state || '')} label={`${bdCluster(bd)}: ${bd.status?.display?.state || 'Ready'}`} />
+            <Pill key={bd.metadata.uid} tone={fleetTone(bd.status?.display?.state || '')} label={`${clusterOf(bd)}: ${bd.status?.display?.state || 'Ready'}`} />
           ))}
         </div>
       )}
