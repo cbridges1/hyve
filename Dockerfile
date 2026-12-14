@@ -3,7 +3,7 @@
 # runtime stage the same as that one.
 
 # The UI (ui/), embedded in the binary by internal/webui.
-FROM node:24-alpine AS ui
+FROM node:25-alpine AS ui
 WORKDIR /src/ui
 COPY ui/package.json ui/package-lock.json ./
 RUN npm ci --no-audit --no-fund
@@ -18,7 +18,7 @@ COPY . .
 COPY --from=ui /src/internal/webui/dist internal/webui/dist
 RUN CGO_ENABLED=0 go build -ldflags="-s -w" -o /hyve .
 
-FROM alpine:3.20
+FROM alpine:3.25
 RUN apk add --no-cache ca-certificates
 COPY --from=builder /hyve /usr/local/bin/hyve
 USER 65532:65532
