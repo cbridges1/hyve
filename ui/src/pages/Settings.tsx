@@ -6,6 +6,7 @@
 // (hyve-signin, hyve-sso, hyve-email).
 import { useEffect, useState } from 'react'
 import { Checkbox, TextField } from '../components/form'
+import { HostSettingsCards, InstallValue } from '../components/HostSettings'
 import { Banner, Card, ErrorBanner, Loading, PageHeader } from '../components/ui'
 import { emailSettings, errorMessage, signinSettings, ssoSettings, type EmailSettings, type EmailSettingsUpdate, type SigninSettings, type SSOSettings, type SSOSettingsUpdate } from '../lib/api'
 import { useSession } from '../lib/session'
@@ -34,6 +35,18 @@ function SignIn() {
     }
   }
 
+  async function reset() {
+    setSaving(true)
+    setError(null)
+    try {
+      setSettings(await signinSettings.reset())
+    } catch (e) {
+      setError(e)
+    } finally {
+      setSaving(false)
+    }
+  }
+
   if (!settings) return error ? <ErrorBanner error={error} /> : null
   const sso = settings.singleSignOn
   const viaSSO = me?.provider === 'oidc'
@@ -52,7 +65,7 @@ function SignIn() {
           </p>
           <Checkbox
             checked={!settings.passwords}
-            disabled={saving || settings.fixed || (settings.passwords && !viaSSO)}
+            disabled={saving || (settings.passwords && !viaSSO)}
             onChange={(v) => setPasswords(!v)}
             label={
               <>
@@ -60,14 +73,15 @@ function SignIn() {
               </>
             }
           />
-          {settings.fixed ? (
-            <p className="hint mt-2 mb-0">
-              Turned off by the install (<code>auth.passwords: false</code>); change it there.
-            </p>
-          ) : (
-            settings.passwords &&
-            !viaSSO && <p className="hint mt-2 mb-0">Sign in through {sso} to turn this on, so you know it works before passwords stop.</p>
+          {settings.passwords && !viaSSO && (
+            <p className="hint mt-2 mb-0">Sign in through {sso} to turn this on, so you know it works before passwords stop.</p>
           )}
+          <InstallValue
+            overridden={settings.overridden}
+            install={settings.install ? 'passwords on' : 'single sign-on only'}
+            disabled={saving || (!settings.install && settings.passwords && !viaSSO)}
+            onReset={reset}
+          />
           {error ? (
             <div className="mt-3">
               <ErrorBanner error={error} />
@@ -385,6 +399,7 @@ export default function Settings() {
       <PageHeader title="Settings" />
       <SignIn key={ssoSaves} />
       <SingleSignOn onSaved={() => setSSOSaves((n) => n + 1)} />
+      <HostSettingsCards />
       {loadError ? (
         <ErrorBanner error={loadError} />
       ) : !form ? (

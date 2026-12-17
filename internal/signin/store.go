@@ -20,6 +20,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	hyvev1alpha1 "github.com/cbridges1/hyve/internal/apis/hyve/v1alpha1"
+	"github.com/cbridges1/hyve/internal/settings"
 )
 
 const (
@@ -123,7 +124,10 @@ type Store struct {
 	// SessionMaxAge the longest it lasts (DefaultSession*).
 	SessionTTL    time.Duration
 	SessionMaxAge time.Duration
-	Now           func() time.Time
+	// Settings, if set, are asked for both first (the Settings page's, or
+	// the install's).
+	Settings *settings.Live
+	Now      func() time.Time
 
 	mu    sync.Mutex
 	cache map[string]cachedIdentity
@@ -142,6 +146,11 @@ func (s *Store) now() time.Time {
 }
 
 func (s *Store) ttl() time.Duration {
+	if s.Settings != nil {
+		if d := s.Settings.Current().Duration(settings.SessionTTL); d > 0 {
+			return d
+		}
+	}
 	if s.SessionTTL > 0 {
 		return s.SessionTTL
 	}
@@ -149,6 +158,11 @@ func (s *Store) ttl() time.Duration {
 }
 
 func (s *Store) maxAge() time.Duration {
+	if s.Settings != nil {
+		if d := s.Settings.Current().Duration(settings.SessionMaxAge); d > 0 {
+			return d
+		}
+	}
 	if s.SessionMaxAge > 0 {
 		return s.SessionMaxAge
 	}

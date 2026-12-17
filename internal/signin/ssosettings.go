@@ -146,13 +146,13 @@ func (s *Server) oidc(ctx context.Context) *OIDC {
 		log.Printf("signin: reading the single sign-on settings: %v", err)
 		return s.sso.oidc
 	}
-	if !v.Enabled || v.Issuer == "" || v.ClientID == "" || s.PublicURL == "" {
+	if !v.Enabled || v.Issuer == "" || v.ClientID == "" || s.publicURL() == "" {
 		s.sso.oidc = nil
 		return nil
 	}
 	cfg := OIDCConfig{
 		Issuer: v.Issuer, ClientID: v.ClientID, ClientSecret: v.ClientSecret,
-		PublicURL: s.PublicURL, DisplayName: v.DisplayName, Scopes: v.Scopes,
+		PublicURL: s.publicURL(), DisplayName: v.DisplayName, Scopes: v.Scopes,
 		GroupsClaim: v.GroupsClaim, UsernameClaim: v.UsernameClaim,
 		AllowedDomains: v.AllowedDomains, AllowedGroups: v.AllowedGroups,
 	}
@@ -186,8 +186,8 @@ type SSOSettingsUpdate struct {
 
 func (s *Server) ssoView(v savedSSO) SSOSettings {
 	out := SSOSettings{ssoConfig: v.ssoConfig, Enabled: v.Enabled, ClientSecretSet: v.ClientSecret != ""}
-	if s.PublicURL != "" {
-		out.RedirectURL = (&OIDC{Config: OIDCConfig{PublicURL: s.PublicURL}}).callbackURL()
+	if s.publicURL() != "" {
+		out.RedirectURL = (&OIDC{Config: OIDCConfig{PublicURL: s.publicURL()}}).callbackURL()
 	}
 	if s.OIDC != nil {
 		c := s.OIDC.Config
@@ -267,7 +267,7 @@ func (s *Server) handleUpdateSSOSettings(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	if cur.Enabled {
-		off, err := s.Store.passwordsTurnedOff(ctx)
+		off, err := s.passwordsTurnedOff(ctx)
 		if err == nil && !off {
 			off, err = s.lacksPassword(ctx, ident.Username)
 			if err == nil && off {
@@ -354,7 +354,7 @@ func (s *Server) checkSSO(ctx context.Context, v savedSSO) error {
 		return nil
 	}
 	switch {
-	case s.PublicURL == "":
+	case s.publicURL() == "":
 		return errors.New("the host doesn't know its own address: install hyve with --host-url first")
 	case v.Issuer == "":
 		return errors.New("the issuer is required")

@@ -22,35 +22,55 @@ const SigninSecret = "hyve-signin"
 // keyPasswords is "false" when password sign-in is turned off.
 const keyPasswords = "passwords"
 
-// passwordsOff says whether password sign-in is off: by the install
-// (NoPasswords, the chart's auth.passwords=false), or on the Settings page.
-// The setting counts only while single sign-on is configured, so a host
-// whose provider was removed can be signed in to again. A failure to read
-// it leaves passwords on, as they were before there was a setting.
+// passwordsOff says whether password sign-in is off: as the Settings page
+// set it, else as the install did (NoPasswords, the chart's
+// auth.passwords=false). It counts only while single sign-on is
+// configured, so a host whose provider was removed can be signed in to
+// again. A failure to read the page's setting leaves the install's.
 func (s *Server) passwordsOff(ctx context.Context) bool {
-	if s.NoPasswords {
-		return true
-	}
 	if s.oidc(ctx) == nil {
 		return false
 	}
-	off, err := s.Store.passwordsTurnedOff(ctx)
+	off, err := s.passwordsTurnedOff(ctx)
 	if err != nil {
 		log.Printf("signin: reading the sign-in settings: %v", err)
+		return s.NoPasswords
 	}
 	return off
 }
 
-func (s *Store) passwordsTurnedOff(ctx context.Context) (bool, error) {
+// passwordsTurnedOff is the page's setting, else the install's.
+func (s *Server) passwordsTurnedOff(ctx context.Context) (bool, error) {
+	off, set, err := s.Store.passwordsSetting(ctx)
+	if err != nil || !set {
+		return s.NoPasswords, err
+	}
+	return off, nil
+}
+
+// passwordsSetting is the Settings page's setting, and whether there is
+// one.
+func (s *Store) passwordsSetting(ctx context.Context) (off, set bool, err error) {
 	var sec corev1.Secret
-	err := s.Client.Get(ctx, client.ObjectKey{Namespace: s.Namespace, Name: SigninSecret}, &sec)
+	err = s.Client.Get(ctx, client.ObjectKey{Namespace: s.Namespace, Name: SigninSecret}, &sec)
 	if apierrors.IsNotFound(err) {
-		return false, nil
+		return false, false, nil
 	}
 	if err != nil {
-		return false, err
+		return false, false, err
 	}
-	return string(sec.Data[keyPasswords]) == "false", nil
+	v, ok := sec.Data[keyPasswords]
+	return string(v) == "false", ok, nil
+}
+
+// resetPasswordsSetting removes the page's setting, leaving the install's.
+func (s *Store) resetPasswordsSetting(ctx context.Context) error {
+	sec := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: s.Namespace, Name: SigninSecret}}
+	err := s.Client.Delete(ctx, sec)
+	if apierrors.IsNotFound(err) {
+		return nil
+	}
+	return err
 }
 
 func (s *Store) setPasswordsTurnedOff(ctx context.Context, off bool) error {
@@ -76,16 +96,20 @@ func (s *Store) setPasswordsTurnedOff(ctx context.Context, off bool) error {
 type SigninSettings struct {
 	// Passwords says whether users may sign in with a password.
 	Passwords bool `json:"passwords"`
-	// Fixed says the install turned passwords off (auth.passwords=false):
-	// the Settings page can't turn them back on.
-	Fixed bool `json:"fixed"`
+	// Install is what the install set (auth.passwords), and Overridden
+	// says the Settings page changed it: resetting goes back to Install.
+	Install    bool `json:"install"`
+	Overridden bool `json:"overridden"`
 	// SingleSignOn is the identity provider's name; empty when there's
 	// none, and then passwords can't be turned off.
 	SingleSignOn string `json:"singleSignOn,omitempty"`
 }
 
 func (s *Server) signinSettings(ctx context.Context) SigninSettings {
-	v := SigninSettings{Passwords: !s.passwordsOff(ctx), Fixed: s.NoPasswords}
+	v := SigninSettings{Passwords: !s.passwordsOff(ctx), Install: !s.NoPasswords}
+	if _, set, err := s.Store.passwordsSetting(ctx); err == nil {
+		v.Overridden = set
+	}
 	if o := s.oidc(ctx); o != nil {
 		v.SingleSignOn = o.displayName()
 	}
@@ -136,15 +160,17 @@ func (s *Server) handleUpdateSigninSettings(w http.ResponseWriter, r *http.Reque
 	}
 	var req struct {
 		Passwords *bool `json:"passwords"`
+		// Reset goes back to the install's setting.
+		Reset bool `json:"reset"`
 	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&req); err != nil || req.Passwords == nil {
-		writeError(w, http.StatusBadRequest, "InvalidBodyContent", `send {"passwords": true|false}`)
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&req); err != nil || (req.Passwords == nil) == !req.Reset {
+		writeError(w, http.StatusBadRequest, "InvalidBodyContent", `send {"passwords": true|false} or {"reset": true}`)
 		return
 	}
 	ctx := r.Context()
-	if *req.Passwords && s.NoPasswords {
-		writeError(w, http.StatusConflict, "Fixed", "password sign-in is turned off by the install (auth.passwords=false); change it there")
-		return
+	if req.Reset {
+		on := !s.NoPasswords
+		req.Passwords = &on
 	}
 	if !*req.Passwords {
 		o := s.oidc(ctx)
@@ -159,11 +185,15 @@ func (s *Server) handleUpdateSigninSettings(w http.ResponseWriter, r *http.Reque
 			return
 		}
 	}
-	if err := s.Store.setPasswordsTurnedOff(ctx, !*req.Passwords); err != nil {
+	save := func() error { return s.Store.setPasswordsTurnedOff(ctx, !*req.Passwords) }
+	if req.Reset {
+		save = func() error { return s.Store.resetPasswordsSetting(ctx) }
+	}
+	if err := save(); err != nil {
 		log.Printf("signin: saving the sign-in settings: %v", err)
 		writeError(w, http.StatusInternalServerError, "ServerError", "couldn't save the sign-in settings")
 		return
 	}
-	log.Printf("signin: %s turned password sign-in %s", ident.Username, map[bool]string{true: "on", false: "off"}[*req.Passwords])
+	log.Printf("signin: %s turned password sign-in %s%s", ident.Username, map[bool]string{true: "on", false: "off"}[*req.Passwords], map[bool]string{true: " (the install's setting)"}[req.Reset])
 	writeJSON(w, http.StatusOK, s.signinSettings(ctx))
 }

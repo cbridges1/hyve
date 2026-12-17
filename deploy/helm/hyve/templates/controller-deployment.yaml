@@ -43,8 +43,10 @@ spec:
             {{- if not .Values.controller.fleetCopyDownstream }}
             - --fleet-copy-downstream=false
             {{- end }}
-            {{- if and .Values.host.enabled .Values.host.agentURL }}
-            - --host-url={{ .Values.host.agentURL }}
+            {{- if .Values.host.enabled }}
+            {{- with .Values.host.agentURL }}
+            - --host-url={{ . }}
+            {{- end }}
             - --agent-image={{ .Values.host.agentImage }}
             - --agent-namespace={{ .Values.namespace }}
             {{- if .Values.host.caCertsConfigMap }}

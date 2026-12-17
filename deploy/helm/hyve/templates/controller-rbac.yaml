@@ -118,9 +118,10 @@ rules:
     resources: ["mutatingwebhookconfigurations", "validatingwebhookconfigurations"]
     resourceNames: ["00-hyve-controller", "hyve-controller"]
     verbs: ["get", "update"]
-{{- if and .Values.host.enabled .Values.host.agentURL }}
+{{- if .Values.host.enabled }}
 ---
-# Agent registration: each child cluster's registration token and what its
+# Agent registration (the Settings page can set the agents' URL, so this
+# is there whenever the host is), and the hyve-settings Secret.: each child cluster's registration token and what its
 # agent reports live in the host's namespace.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role

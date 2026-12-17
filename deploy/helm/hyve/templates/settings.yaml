@@ -1,0 +1,19 @@
+# The install's values for the settings the Settings page can change
+# (internal/settings): they're the defaults, so every install or upgrade
+# updates the ones nobody changed there. What was changed there is in the
+# hyve-settings Secret, which the chart never touches.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: hyve-settings-install
+  namespace: {{ .Values.namespace }}
+data:
+  sessionTTL: {{ .Values.host.sessionTTL | quote }}
+  sessionMaxAge: {{ .Values.host.sessionMaxAge | quote }}
+  auditLog: {{ .Values.host.auditLog | toString | quote }}
+  shellImage: {{ .Values.host.shell.image | quote }}
+  trustedProxies: {{ join "," .Values.host.trustedProxies | quote }}
+  publicURL: {{ .Values.host.agentURL | quote }}
+  agentImage: {{ .Values.host.agentImage | quote }}
+  fleetCopyDownstream: {{ .Values.controller.fleetCopyDownstream | toString | quote }}
+  lazyProviders: {{ .Values.controller.lazyProviders | toString | quote }}

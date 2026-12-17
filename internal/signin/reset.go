@@ -201,14 +201,14 @@ type ResetConfirm struct {
 // whoever asks for the reset controls. Empty without one: the code alone
 // works.
 func (s *Server) resetLink(username, code string, invite bool) string {
-	if s.PublicURL == "" {
+	if s.publicURL() == "" {
 		return ""
 	}
 	q := url.Values{"user": {username}, "code": {code}}
 	if invite {
 		q.Set("invite", "1")
 	}
-	return strings.TrimRight(s.PublicURL, "/") + "/reset-password?" + q.Encode()
+	return strings.TrimRight(s.publicURL(), "/") + "/reset-password?" + q.Encode()
 }
 
 // handleResetRequest emails a reset code to the user a username or address

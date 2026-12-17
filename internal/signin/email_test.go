@@ -231,7 +231,9 @@ func TestPasswordReset(t *testing.T) {
 	postJSON(t, h, "/v1-public/password-reset", "", ResetRequest{Identifier: "sso@example.com"})
 	box.none(t)
 
+	// Passwords off (it counts beside single sign-on).
 	srv.NoPasswords = true
+	srv.OIDC = &OIDC{Config: OIDCConfig{}, Store: s}
 	assert.Equal(t, http.StatusForbidden, postJSON(t, h, "/v1-public/password-reset", "", ResetRequest{Identifier: "alice"}).Code)
 }
 

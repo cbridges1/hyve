@@ -16,6 +16,7 @@ import (
 
 	hyvev1alpha1 "github.com/cbridges1/hyve/internal/apis/hyve/v1alpha1"
 	"github.com/cbridges1/hyve/internal/email"
+	"github.com/cbridges1/hyve/internal/settings"
 )
 
 // LocalProviderType is the password provider's type, named as Rancher
@@ -42,8 +43,9 @@ type Server struct {
 	// install configures (the chart's auth.oidc). Without it there may be
 	// one from the Settings page; see oidc.
 	OIDC *OIDC
-	// NoPasswords turns password sign-in off (the chart's
-	// auth.passwords=false), leaving only the identity provider.
+	// NoPasswords is the install's setting for password sign-in (the
+	// chart's auth.passwords=false): off, beside single sign-on, unless the
+	// Settings page turns it back on.
 	NoPasswords bool
 	// PublicURL is the host's address as browsers reach it, for links in
 	// email (a password reset's). Without it, emails carry only the code.
@@ -55,6 +57,9 @@ type Server struct {
 	// (an ingress, a tunnel) whose X-Forwarded-For is believed, so limits
 	// and sessions see the real client, not the proxy.
 	TrustedProxies []netip.Prefix
+	// Settings, if set, are the trusted proxies and public URL instead
+	// (the Settings page's, or the install's).
+	Settings *settings.Live
 
 	userLimit *limiter
 	userTotal *limiter
@@ -129,6 +134,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/settings/email/test", s.handleTestEmail)
 	mux.HandleFunc("GET /v1/settings/signin", s.handleGetSigninSettings)
 	mux.HandleFunc("PUT /v1/settings/signin", s.handleUpdateSigninSettings)
+	mux.HandleFunc("GET /v1/settings/host", s.handleGetHostSettings)
+	mux.HandleFunc("PUT /v1/settings/host", s.handleUpdateHostSettings)
 	mux.HandleFunc("GET /v1/settings/sso", s.handleGetSSOSettings)
 	mux.HandleFunc("PUT /v1/settings/sso", s.handleUpdateSSOSettings)
 	if s.Proxy != nil {
@@ -221,12 +228,28 @@ func (s *Server) clientAddr(r *http.Request) string {
 	return host
 }
 
+// trustedProxies are the proxies whose X-Forwarded-For is believed.
+func (s *Server) trustedProxies() []netip.Prefix {
+	if s.Settings != nil {
+		return s.Settings.Current().Prefixes(settings.TrustedProxies)
+	}
+	return s.TrustedProxies
+}
+
+// publicURL is the host's address as browsers reach it, or "".
+func (s *Server) publicURL() string {
+	if s.Settings != nil {
+		return s.Settings.Current().String(settings.PublicURL)
+	}
+	return s.PublicURL
+}
+
 func (s *Server) trusted(addr string) bool {
 	ip, err := netip.ParseAddr(addr)
 	if err != nil {
 		return false
 	}
-	for _, p := range s.TrustedProxies {
+	for _, p := range s.trustedProxies() {
 		if p.Contains(ip.Unmap()) {
 			return true
 		}

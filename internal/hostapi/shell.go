@@ -80,6 +80,10 @@ func (a *API) startShell(w http.ResponseWriter, r *http.Request, ident signin.Id
 	if !decode(w, r, &req) {
 		return
 	}
+	if a.Shells.Off() {
+		writeError(w, http.StatusConflict, "the kubectl shell is turned off (Settings: its image is empty)")
+		return
+	}
 	if err := a.MayReach(r.Context(), ident, req.Cluster); err != nil {
 		writeError(w, statusOf(err), err.Error())
 		return

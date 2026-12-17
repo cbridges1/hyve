@@ -1,13 +1,17 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"text/tabwriter"
+	"time"
 
 	"github.com/spf13/cobra"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -17,6 +21,7 @@ import (
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/clientcmd"
 	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/log/zap"
 
 	"github.com/cbridges1/hyve/internal/delivery"
@@ -24,6 +29,7 @@ import (
 	"github.com/cbridges1/hyve/internal/kube"
 	"github.com/cbridges1/hyve/internal/operator"
 	"github.com/cbridges1/hyve/internal/render"
+	"github.com/cbridges1/hyve/internal/settings"
 	"github.com/cbridges1/hyve/internal/templates"
 )
 
@@ -216,7 +222,19 @@ func ControllerCmd() *cobra.Command {
 				}
 				o.Agents.CACerts = string(b)
 			}
-			return operator.Run(ctrl.SetupSignalHandler(), cfg, o)
+			ctx, cancel := context.WithCancelCause(ctrl.SetupSignalHandler())
+			defer cancel(nil)
+			if err := applySettings(ctx, cfg, &o, cancel); err != nil {
+				return err
+			}
+			if err := operator.Run(ctx, cfg, o); err != nil {
+				return err
+			}
+			// Exits so Kubernetes starts it again, with the new settings.
+			if cause := context.Cause(ctx); errors.Is(cause, settings.ErrChanged) {
+				return cause
+			}
+			return nil
 		},
 	}
 	f := cmd.Flags()
@@ -238,4 +256,38 @@ func ControllerCmd() *cobra.Command {
 	f.StringVar(&o.Agents.Namespace, "agent-namespace", "hyve-system", "namespace of the host's agent Secrets")
 	f.StringVar(&o.Agents.AdminUser, "admin-user", "admin", "hyve user who is cluster-admin on every child cluster")
 	return cmd
+}
+
+// applySettings sets o's adjustable settings (internal/settings) as the
+// Settings page or the install has them, its flags being the fallback,
+// and watches them: when they change, it cancels ctx with
+// settings.ErrChanged. Without access to them (a controller run outside
+// the chart), the flags stay.
+func applySettings(ctx context.Context, cfg *rest.Config, o *operator.Options, cancel context.CancelCauseFunc) error {
+	c, err := client.New(cfg, client.Options{})
+	if err != nil {
+		return err
+	}
+	fallback := settings.Values{
+		settings.PublicURL:           o.Agents.HostURL,
+		settings.AgentImage:          o.Agents.Image,
+		settings.FleetCopyDownstream: strconv.FormatBool(o.FleetCopyDownstream),
+		settings.LazyProviders:       strconv.FormatBool(o.LazyProviders),
+	}
+	snap, err := settings.Load(ctx, c, o.ServiceNamespace, fallback)
+	if err != nil {
+		log.Printf("controller: using the flags for its settings: %v", err)
+		return nil
+	}
+	o.Agents.HostURL = snap.String(settings.PublicURL)
+	o.Agents.Image = snap.String(settings.AgentImage)
+	o.FleetCopyDownstream = snap.Bool(settings.FleetCopyDownstream)
+	o.LazyProviders = snap.Bool(settings.LazyProviders)
+	go func() {
+		if err := settings.WatchController(ctx, c, o.ServiceNamespace, fallback, snap.Controller(), 15*time.Second); errors.Is(err, settings.ErrChanged) {
+			log.Printf("controller: %v", err)
+			cancel(err)
+		}
+	}()
+	return nil
 }

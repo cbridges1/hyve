@@ -22,6 +22,9 @@ var (
 	out io.Writer = os.Stdout
 	// Enabled turns the log on (the host's --audit-log).
 	Enabled = true
+	// EnabledFunc, if set, is asked too, at each request (the Settings
+	// page's setting).
+	EnabledFunc func() bool
 )
 
 // SetOutput sends the log to w (tests).
@@ -50,7 +53,7 @@ type Entry struct {
 // Start begins a request's entry: serve through the returned writer, then
 // call done.
 func Start(w http.ResponseWriter, r *http.Request, user string, groups []string, cluster string) (http.ResponseWriter, func()) {
-	if !Enabled {
+	if !Enabled || (EnabledFunc != nil && !EnabledFunc()) {
 		return w, func() {}
 	}
 	rec := &recorder{ResponseWriter: w}

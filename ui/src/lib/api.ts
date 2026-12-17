@@ -164,14 +164,46 @@ export const emailSettings = {
   test: (to: string) => request('POST', '/v1/settings/email/test', { to }),
 }
 
-// Whether users may sign in with a password. fixed: the install turned
-// passwords off (auth.passwords=false). singleSignOn: the identity
-// provider's name, empty when there's none (then passwords stay on).
-export type SigninSettings = { passwords: boolean; fixed: boolean; singleSignOn?: string }
+// Whether users may sign in with a password. install: the install's
+// setting (auth.passwords); overridden: changed here, and reset goes back
+// to install. singleSignOn: the identity provider's name, empty when
+// there's none (then passwords stay on).
+export type SigninSettings = { passwords: boolean; install: boolean; overridden: boolean; singleSignOn?: string }
 
 export const signinSettings = {
   get: () => request<SigninSettings>('GET', '/v1/settings/signin'),
   update: (passwords: boolean) => request<SigninSettings>('PUT', '/v1/settings/signin', { passwords }),
+  reset: () => request<SigninSettings>('PUT', '/v1/settings/signin', { reset: true }),
+}
+
+// The settings that can change without reinstalling (internal/settings):
+// each one's value, the install's, and where the value comes from.
+// controller: saving it restarts the controller to apply it.
+export type HostSettingKey =
+  | 'sessionTTL'
+  | 'sessionMaxAge'
+  | 'auditLog'
+  | 'shellImage'
+  | 'trustedProxies'
+  | 'publicURL'
+  | 'agentImage'
+  | 'fleetCopyDownstream'
+  | 'lazyProviders'
+export type HostSetting = {
+  key: HostSettingKey
+  kind: 'duration' | 'bool' | 'string' | 'list' | 'url'
+  value: string
+  install: string
+  source: 'override' | 'install' | 'default'
+  controller?: boolean
+  empty?: boolean
+}
+export type HostSettings = { settings: HostSetting[] }
+
+export const hostSettings = {
+  get: () => request<HostSettings>('GET', '/v1/settings/host'),
+  update: (set: Partial<Record<HostSettingKey, string>>, reset: HostSettingKey[] = []) =>
+    request<HostSettings>('PUT', '/v1/settings/host', { set, reset }),
 }
 
 // The identity provider users sign in through. The client secret never

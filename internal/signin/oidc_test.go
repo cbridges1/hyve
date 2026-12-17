@@ -241,6 +241,7 @@ func TestAuthMethodsAndNoPasswords(t *testing.T) {
 	addUser(t, store, "bob", "a-password-long-enough")
 	srv := NewServer(store, nil, "test")
 	srv.NoPasswords = true
+	srv.OIDC = &OIDC{Config: OIDCConfig{}, Store: store}
 	h := srv.Handler()
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/v1-public/login", strings.NewReader(`{"username":"bob","password":"a-password-long-enough"}`)))
@@ -413,7 +414,7 @@ func TestSigninSettingsTurnPasswordsOff(t *testing.T) {
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	var got SigninSettings
 	require.NoError(t, json.NewDecoder(rec.Body).Decode(&got))
-	assert.Equal(t, SigninSettings{Passwords: true, SingleSignOn: "Cloudflare"}, got)
+	assert.Equal(t, SigninSettings{Passwords: true, Install: true, SingleSignOn: "Cloudflare"}, got)
 
 	// A password user can't: they haven't shown the provider works.
 	rec = uiRequest(t, h, http.MethodPut, "/v1/settings/signin", pwToken, map[string]bool{"passwords": false}, false)
@@ -443,8 +444,13 @@ func TestSigninSettingsTurnPasswordsOff(t *testing.T) {
 	rec = uiRequest(t, h, http.MethodPost, "/v1-public/login", "", map[string]string{"username": "root", "password": "a-password-long-enough"}, false)
 	assert.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
 
-	// Turned off by the install, it stays off.
+	// Turned off by the install, the page's setting still wins, until
+	// it's reset to the install's.
 	srv.NoPasswords = true
-	rec = uiRequest(t, h, http.MethodPut, "/v1/settings/signin", ssoToken, map[string]bool{"passwords": true}, false)
-	assert.Equal(t, http.StatusConflict, rec.Code)
+	assert.False(t, srv.passwordsOff(context.Background()))
+	rec = uiRequest(t, h, http.MethodPut, "/v1/settings/signin", ssoToken, map[string]bool{"reset": true}, false)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	require.NoError(t, json.NewDecoder(rec.Body).Decode(&got))
+	assert.Equal(t, SigninSettings{Passwords: false, Install: false, Overridden: false, SingleSignOn: "single sign-on"}, got)
+	assert.True(t, srv.passwordsOff(context.Background()))
 }

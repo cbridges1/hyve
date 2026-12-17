@@ -72,12 +72,23 @@ type Shell struct {
 type Manager struct {
 	// Image overrides DefaultImage.
 	Image string
+	// ImageFunc, if set, is the image instead, asked at each start (the
+	// Settings page's setting): empty means the shell is turned off.
+	ImageFunc func() string
 	// StartTimeout bounds waiting for the pod to run (pulling the image
 	// on a new node takes a while); zero means two minutes.
 	StartTimeout time.Duration
 }
 
+// Off says the shell is turned off: ImageFunc says no image.
+func (m *Manager) Off() bool {
+	return m.ImageFunc != nil && m.ImageFunc() == ""
+}
+
 func (m *Manager) image() string {
+	if m.ImageFunc != nil {
+		return m.ImageFunc()
+	}
 	if m.Image != "" {
 		return m.Image
 	}

@@ -12,9 +12,9 @@ import (
 	"fmt"
 	"log"
 	"net/http"
-	"net/netip"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -38,6 +38,7 @@ import (
 	"github.com/cbridges1/hyve/internal/importer"
 	"github.com/cbridges1/hyve/internal/install"
 	"github.com/cbridges1/hyve/internal/kube"
+	"github.com/cbridges1/hyve/internal/settings"
 	"github.com/cbridges1/hyve/internal/shell"
 	"github.com/cbridges1/hyve/internal/signin"
 	"github.com/cbridges1/hyve/internal/tunnel"
@@ -157,7 +158,17 @@ func run(ctx context.Context) error {
 		return fmt.Errorf("creating a client: %w", err)
 	}
 
-	store := &signin.Store{Client: c, Namespace: namespace, SessionTTL: sessionTTL, SessionMaxAge: sessionMaxAge}
+	// The Settings page's settings, else the install's (the chart's
+	// values), else these flags.
+	live := &settings.Live{Reader: c, Namespace: namespace, Fallback: settings.Values{
+		settings.SessionTTL:     sessionTTL.String(),
+		settings.SessionMaxAge:  sessionMaxAge.String(),
+		settings.AuditLog:       strconv.FormatBool(audit.Enabled),
+		settings.ShellImage:     shellImage,
+		settings.TrustedProxies: strings.Join(trustedProxies, ","),
+		settings.PublicURL:      publicURL,
+	}}
+	store := &signin.Store{Client: c, Namespace: namespace, SessionTTL: sessionTTL, SessionMaxAge: sessionMaxAge, Settings: live}
 	if err := store.EnsureBootstrapAdmin(ctx, bootstrapSecret); err != nil {
 		return fmt.Errorf("creating the bootstrap admin: %w", err)
 	}
@@ -172,17 +183,17 @@ func run(ctx context.Context) error {
 	srv.LocalUser = localUser
 	srv.NoPasswords = noPasswords
 	for _, p := range trustedProxies {
-		pfx, err := netip.ParsePrefix(p)
+		pfx, err := settings.ParsePrefix(p)
 		if err != nil {
-			addr, aerr := netip.ParseAddr(p)
-			if aerr != nil {
-				return fmt.Errorf("--trusted-proxies: %q isn't an address or CIDR", p)
-			}
-			pfx = netip.PrefixFrom(addr.Unmap(), addr.Unmap().BitLen())
+			return fmt.Errorf("--trusted-proxies: %w", err)
 		}
-		srv.TrustedProxies = append(srv.TrustedProxies, pfx.Masked())
+		srv.TrustedProxies = append(srv.TrustedProxies, pfx)
 	}
 	srv.PublicURL = publicURL
+	srv.Settings = live
+	// The setting decides, --audit-log being its fallback.
+	audit.EnabledFunc = func() bool { return live.Current().Bool(settings.AuditLog) }
+	audit.Enabled = true
 	if smtp.Host != "" {
 		// From the environment, so it's never on the command line.
 		smtp.Password = os.Getenv("HYVE_SMTP_PASSWORD")
@@ -214,7 +225,7 @@ func run(ctx context.Context) error {
 		srv.OIDC = &signin.OIDC{Config: oidcCfg, Store: store}
 		log.Printf("host: single sign-in through %s", oidcCfg.Issuer)
 	} else if noPasswords {
-		return errors.New("--no-passwords needs single sign-in (--oidc-issuer): nobody could sign in")
+		log.Printf("host: --no-passwords counts only while single sign-on is set up (on the Settings page); passwords work until then")
 	}
 	if localUser != "" {
 		log.Printf("host: browsers at 127.0.0.1 or localhost are signed in as %s without a password", localUser)
@@ -262,9 +273,8 @@ func run(ctx context.Context) error {
 		}
 		return api.MayReach(ctx, si, id)
 	}
-	if shellImage != "" {
-		api.Shells = &shell.Manager{Image: shellImage}
-	}
+	// Turned off by an empty image, on the Settings page or the install.
+	api.Shells = &shell.Manager{ImageFunc: func() string { return live.Current().String(settings.ShellImage) }}
 	srv.Routes = func(mux *http.ServeMux) {
 		tun.Register(mux)
 		mux.Handle("/k8s/clusters/", children)
